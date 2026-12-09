@@ -14,7 +14,9 @@
     "@vibestream/redaction-core": "*",
     "livekit-client": "^2.26.3",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "@livekit/rtc-node": "^0.13.0",
+    "pngjs": "^7.0.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.1.0",

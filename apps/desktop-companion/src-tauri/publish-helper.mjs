@@ -1,0 +1,57 @@
+// VibeStream native publish helper (fallback for WKWebView WebRTC limits).
+// Spawned by the Rust side on Go Live. Reads redacted frames as JSON lines
+// on stdin: {"png": "<base64>", "width": N, "height": N}. Frames arrive
+// ALREADY redacted by the Rust OCR pipeline; this helper never sees raw
+// pixels and publishes them to LiveKit via @livekit/rtc-node.
+import { PNG } from "pngjs";
+import readline from "node:readline";
+
+const slug = process.env.VS_SLUG || "frostridge-live";
+const api = process.env.VS_WEB_API || "http://localhost:3000";
+const livekitUrl = process.env.VS_LIVEKIT_URL || "ws://localhost:7880";
+const publisherToken = process.env.VS_PUBLISHER_TOKEN || "dev-publisher-token";
+
+function fail(msg) {
+  console.error(`[publish-helper] FATAL ${msg}`);
+  process.exit(1);
+}
+
+const res = await fetch(`${api}/api/token`, {
+  method: "POST",
+  headers: { "content-type": "application/json", "x-publisher-token": publisherToken },
+  body: JSON.stringify({ room: slug, identity: "broadcaster-native", role: "publisher" }),
+});
+if (!res.ok) fail(`token fetch: HTTP ${res.status}`);
+const { token } = await res.json();
+
+const lk = await import("@livekit/rtc-node");
+const room = new lk.Room();
+await room.connect(livekitUrl, token).catch((e) => fail(`room connect: ${e?.message ?? e}`));
+console.log(`[publish-helper] connected to room ${slug}`);
+
+let source = null;
+let track = null;
+let fw = 0;
+let fh = 0;
+
+readline.createInterface({ input: process.stdin }).on("line", (line) => {
+  (async () => {
+    const msg = JSON.parse(line);
+    const png = PNG.sync.read(Buffer.from(msg.png, "base64"));
+    if (!source) {
+      fw = png.width;
+      fh = png.height;
+      source = new lk.VideoSource(fw, fh);
+      track = lk.LocalVideoTrack.createVideoTrack("screen", source);
+      const opts = new lk.TrackPublishOptions({ source: lk.TrackSource.SOURCE_SCREENSHARE });
+      await room.localParticipant.publishTrack(track, opts);
+      console.log(`[publish-helper] publishing ${fw}x${fh} screenshare track`);
+    }
+    if (png.width === fw && png.height === fh && png.data.length === fw * fh * 4) {
+      source.captureFrame(new lk.VideoFrame(png.data, fw, fh, lk.VideoBufferType.RGBA));
+    }
+  })().catch((e) => console.error(`[publish-helper] frame error: ${e?.message ?? e}`));
+});
+
+process.on("SIGTERM", () => process.exit(0));
+process.on("SIGINT", () => process.exit(0));

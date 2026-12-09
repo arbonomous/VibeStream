@@ -14,6 +14,8 @@ mod redact;
 use capture::WindowInfo;
 
 use serde::Serialize;
+use std::io::Write as _;
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -127,17 +129,85 @@ fn check_path(path: String) -> bool {
     redact::is_restricted_path(&path)
 }
 
+struct PublishState {
+    child: std::sync::Mutex<Option<Child>>,
+    stop: AtomicBool,
+}
+
+fn stop_publish_inner(state: &PublishState) {
+    state.stop.store(true, Ordering::SeqCst);
+    if let Some(mut c) = state.child.lock().unwrap().take() {
+        let _ = c.kill();
+    }
+}
+
+/// Native publish fallback: spawn the Node helper (rtc-node) and feed it
+/// redacted frames as JSON lines on stdin, ~1 per second. Frames that fail
+/// OCR (redacted=false) are NEVER written to the helper.
+#[tauri::command]
+fn start_publish(
+    state: tauri::State<'_, Arc<PublishState>>,
+    window_id: String,
+    slug: String,
+) -> Result<String, String> {
+    stop_publish_inner(&state);
+    state.stop.store(false, Ordering::SeqCst);
+    let mut child = Command::new("node")
+        .arg("publish-helper.mjs")
+        .env("VS_SLUG", &slug)
+        .current_dir(std::env::current_dir().map_err(|e| format!("cwd: {:?}", e))?)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| format!("spawn node helper: {:?}", e))?;
+    let mut stdin = child.stdin.take().ok_or("helper stdin missing")?;
+    *state.child.lock().unwrap() = Some(child);
+    let stop = Arc::clone(state.inner());
+    std::thread::spawn(move || loop {
+        if stop.stop.load(Ordering::SeqCst) {
+            break;
+        }
+        if let Ok(f) = capture::capture_window_png(&window_id) {
+            if f.redacted {
+                let line = format!(
+                    "{{\"png\":\"{}\",\"width\":{},\"height\":{}}}\n",
+                    f.png_base64, f.width, f.height
+                );
+                if stdin.write_all(line.as_bytes()).is_err() {
+                    break;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+    });
+    Ok("native publish started".to_string())
+}
+
+#[tauri::command]
+fn stop_publish(state: tauri::State<'_, Arc<PublishState>>) {
+    stop_publish_inner(&state);
+}
+
 fn main() {
     let shield = Arc::new(ShieldState {
         frozen: AtomicBool::new(false),
         allowlist: std::sync::Mutex::new(vec!["ide".into(), "terminal".into(), "localhost".into()]),
     });
 
+    let publish = Arc::new(PublishState {
+        child: std::sync::Mutex::new(None),
+        stop: AtomicBool::new(false),
+    });
+
     tauri::Builder::default()
         .manage(shield)
+        .manage(publish)
         .invoke_handler(tauri::generate_handler![
             list_windows,
             capture_frame,
+            start_publish,
+            stop_publish,
             shield_status,
             set_allowlist,
             panic_freeze,

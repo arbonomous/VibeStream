@@ -49,3 +49,11 @@ export interface FramePayload {
 export async function captureFrame(windowId: string): Promise<FramePayload> {
   return await invoke<FramePayload>("capture_frame", { windowId });
 }
+
+/** Native publish via Node helper spawned by Rust (WKWebView fallback). */
+export async function startPublishNative(windowId: string, slug: string): Promise<string> {
+  return await invoke<string>("start_publish", { windowId, slug });
+}
+export async function stopPublishNative(): Promise<void> {
+  await invoke("stop_publish");
+}

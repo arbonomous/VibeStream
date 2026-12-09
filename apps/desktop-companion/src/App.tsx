@@ -3,7 +3,7 @@ import { RedactionPreviewMonitor } from "./components/RedactionPreviewMonitor";
 import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { mockScreen, processLines, DEMO_WINDOWS } from "./lib/pipeline";
-import { fetchWindows, pushAllowlist, captureFrame, isTauri } from "./lib/tauri";
+import { fetchWindows, pushAllowlist, captureFrame, isTauri, startPublishNative, stopPublishNative } from "./lib/tauri";
 import { goLive, type PublisherHandle } from "./lib/publisher";
 
 const DEMO_ALLOW_WINDOWS: AllowWindow[] = DEMO_WINDOWS.map((w) => ({
@@ -26,6 +26,7 @@ export function App() {
   const [frameRedacted, setFrameRedacted] = useState(false);
   const [frameBoxes, setFrameBoxes] = useState(0);
   const [live, setLive] = useState(false);
+  const [publishEngine, setPublishEngine] = useState<"webview" | "native" | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
   const publishCanvas = useRef<HTMLCanvasElement>(null);
   const publisher = useRef<PublisherHandle | null>(null);
@@ -64,6 +65,10 @@ export function App() {
   // two captures at once (in-flight guard), 2s cadence, and keep the last
   // good frame on screen when a capture fails or is slow.
   const inFlight = useRef(false);
+  const currentWindow = useRef<string | null>(null);
+  useEffect(() => {
+    currentWindow.current = focusedWindowId;
+  }, [focusedWindowId]);
   useEffect(() => {
     setFrameUrl(null); // window switched: drop the previous window's frame
     setFrameError(null);
@@ -74,9 +79,10 @@ export function App() {
     const tick = () => {
       if (inFlight.current) return;
       inFlight.current = true;
-      captureFrame(focusedWindowId)
+      const wid = focusedWindowId;
+      captureFrame(wid)
         .then((f) => {
-          if (cancelled) return;
+          if (cancelled || currentWindow.current !== wid) return;
           setFrameUrl(`data:image/png;base64,${f.png_base64}`);
           setFrameRedacted(f.redacted);
           setFrameBoxes(f.boxes);
@@ -144,10 +150,13 @@ export function App() {
     if (live) {
       await publisher.current?.stop();
       publisher.current = null;
+      if (publishEngine === "native") await stopPublishNative().catch(() => {});
       setLive(false);
+      setPublishEngine(null);
       return;
     }
     setPublishError(null);
+    // Primary: publish straight from the webview.
     try {
       const canvas = publishCanvas.current;
       if (!canvas) throw new Error("publish canvas missing");
@@ -157,8 +166,22 @@ export function App() {
         onTelemetry: (send) => send("status", "Manual Edit"),
       });
       setLive(true);
+      setPublishEngine("webview");
+      return;
     } catch (e) {
-      setPublishError(String(e));
+      console.warn("webview publish failed, trying native helper:", e);
+    }
+    // Fallback: Rust spawns the Node rtc-node helper and pipes redacted frames.
+    try {
+      if (!focusedWindowId) throw new Error("pick a focused window first");
+      await startPublishNative(focusedWindowId, STREAM_SLUG);
+      setLive(true);
+      setPublishEngine("native");
+    } catch (e) {
+      setPublishError(
+        `webview publish failed, and native fallback failed too: ${String(e)}. ` +
+          `Check that node is on PATH and @livekit/rtc-node installed (npm install in apps/desktop-companion).`,
+      );
     }
   }
 
@@ -185,7 +208,7 @@ export function App() {
         <span style={{ ...pill, ...(frozen ? pillDanger : pillShield) }}>
           {frozen ? "SHIELD PAUSED THE STREAM" : "Zero-Leak Shield Active"}
         </span>
-        {live && <span style={{ ...pill, ...pillLive }}>LIVE to {STREAM_SLUG}</span>}
+        {live && <span style={{ ...pill, ...pillLive }}>LIVE to {STREAM_SLUG}{publishEngine ? ` (${publishEngine})` : ""}</span>}
         <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
           <button style={btnGhost} onClick={() => setInjectKeys((v) => !v)}>
             {injectKeys ? "Clear fake keys" : "Inject fake API keys (test)"}
