@@ -11,6 +11,8 @@
 mod capture;
 mod redact;
 
+use capture::WindowInfo;
+
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -25,6 +27,47 @@ struct ShieldStatus {
     frozen: bool,
     allowlist: Vec<String>,
     ring_buffer_seconds: u32,
+}
+
+#[derive(Serialize)]
+struct WindowList {
+    windows: Vec<WindowInfo>,
+    /// "native" (real ScreenCaptureKit enumeration) or "demo" (fallback).
+    source: &'static str,
+}
+
+/// Real window list for the Allowlist UI. Allowlisted flags come from
+/// ShieldState; when the stored allowlist is empty (first run with real
+/// windows), dev-tools and browsers default to allowed.
+#[tauri::command]
+fn list_windows(state: tauri::State<'_, Arc<ShieldState>>) -> WindowList {
+    let mut stored = state.allowlist.lock().unwrap().clone();
+    let native = capture::enumerate_native();
+    if native.is_empty() {
+        let mut demo = capture::demo_windows();
+        if !stored.is_empty() {
+            for w in &mut demo {
+                w.allowlisted = stored.contains(&w.id);
+            }
+        }
+        return WindowList { windows: demo, source: "demo" };
+    }
+    if stored.is_empty() {
+        stored = native
+            .iter()
+            .filter(|w| capture::default_allowlisted(&w.app))
+            .map(|w| w.id.clone())
+            .collect();
+        *state.allowlist.lock().unwrap() = stored.clone();
+    }
+    let windows = native
+        .into_iter()
+        .map(|mut w| {
+            w.allowlisted = stored.contains(&w.id);
+            w
+        })
+        .collect();
+    WindowList { windows, source: "native" }
 }
 
 #[tauri::command]
@@ -76,7 +119,7 @@ fn main() {
     tauri::Builder::default()
         .manage(shield)
         .invoke_handler(tauri::generate_handler![
-            capture::list_windows,
+            list_windows,
             shield_status,
             set_allowlist,
             panic_freeze,

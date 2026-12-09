@@ -1,0 +1,36 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface NativeWindowInfo {
+  id: string;
+  title: string;
+  app: string;
+  allowlisted: boolean;
+}
+
+interface WindowList {
+  windows: NativeWindowInfo[];
+  source: "native" | "demo";
+}
+
+export const isTauri =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+/** Real windows via ScreenCaptureKit when inside Tauri; null in plain browser. */
+export async function fetchWindows(): Promise<WindowList | null> {
+  if (!isTauri) return null;
+  try {
+    return await invoke<WindowList>("list_windows");
+  } catch {
+    return null;
+  }
+}
+
+/** Persist the allowlist into ShieldState (no-op outside Tauri). */
+export async function pushAllowlist(ids: string[]): Promise<void> {
+  if (!isTauri) return;
+  try {
+    await invoke("set_allowlist", { windows: ids });
+  } catch {
+    /* keep UI state anyway */
+  }
+}

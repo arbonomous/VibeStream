@@ -1,16 +1,45 @@
 import { useEffect, useMemo, useState } from "react";
 import { RedactionPreviewMonitor } from "./components/RedactionPreviewMonitor";
-import { AllowlistPanel } from "./components/AllowlistPanel";
+import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { mockScreen, processLines, DEMO_WINDOWS } from "./lib/pipeline";
+import { fetchWindows, pushAllowlist } from "./lib/tauri";
+
+const DEMO_ALLOW_WINDOWS: AllowWindow[] = DEMO_WINDOWS.map((w) => ({
+  id: w.id,
+  label: w.label,
+  allowlisted: w.allowlisted,
+}));
 
 export function App() {
-  const [allowlist, setAllowlist] = useState<string[]>(DEMO_WINDOWS.filter((w) => w.allowlisted).map((w) => w.id));
+  const [windows, setWindows] = useState<AllowWindow[]>(DEMO_ALLOW_WINDOWS);
+  const [windowSource, setWindowSource] = useState<"native" | "demo">("demo");
   const [injectKeys, setInjectKeys] = useState(() =>
     typeof window !== "undefined" && window.location.search.includes("demo=inject"),
   );
   const [frozen, setFrozen] = useState(false);
   const [focused] = useState("ide");
+
+  // Real window list via ScreenCaptureKit when running inside Tauri.
+  useEffect(() => {
+    let cancelled = false;
+    fetchWindows().then((list) => {
+      if (cancelled || !list) return;
+      setWindowSource(list.source);
+      setWindows(
+        list.windows.map((w) => ({
+          id: w.id,
+          label: `${w.app} - ${w.title}`,
+          allowlisted: w.allowlisted,
+        })),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const allowlist = useMemo(() => windows.filter((w) => w.allowlisted).map((w) => w.id), [windows]);
 
   // Panic hotkey: Cmd+Shift+X / Ctrl+Shift+X freezes video, mutes audio and
   // purges the trailing 30s ring buffer (Rust side does the real purge).
@@ -25,9 +54,19 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  function toggle(id: string) {
+    setWindows((ws) => {
+      const next = ws.map((w) => (w.id === id ? { ...w, allowlisted: !w.allowlisted } : w));
+      pushAllowlist(next.filter((w) => w.allowlisted).map((w) => w.id));
+      return next;
+    });
+  }
+
+  // The preview frames are still simulated this step, so they use the demo
+  // window ids (ide/terminal/localhost), not the live allowlist ids.
   const masked = useMemo(
-    () => processLines(mockScreen(focused, injectKeys), allowlist, focused),
-    [allowlist, injectKeys, focused],
+    () => processLines(mockScreen(focused, injectKeys), ["ide", "terminal", "localhost"], focused),
+    [injectKeys, focused],
   );
 
   return (
@@ -50,13 +89,13 @@ export function App() {
       <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16, alignItems: "start" }}>
         <RedactionPreviewMonitor lines={masked} frozen={frozen} />
         <div style={{ display: "grid", gap: 16 }}>
-          <AllowlistPanel allowlist={allowlist} onToggle={(id) => setAllowlist((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]))} />
+          <AllowlistPanel windows={windows} source={windowSource} onToggle={toggle} />
           <TelemetryPanel frozen={frozen} />
         </div>
       </div>
       <p style={{ color: "#52525b", fontSize: 11 }}>
-        Control UI runs against the shared redaction-core engine. Native capture (ScreenCaptureKit / Graphics.Capture),
-        global hotkey registration and the 30s ring buffer live in src-tauri and require the Tauri build.
+        Window list: {windowSource === "native" ? "live via ScreenCaptureKit" : "demo (run via tauri dev for real windows)"}.
+        Frame preview is still simulated this step; real capture + redacted LiveKit publish land next.
       </p>
     </main>
   );
