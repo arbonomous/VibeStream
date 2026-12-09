@@ -6,8 +6,9 @@ import { LivePlayer } from "@/components/live-player";
 import { TelemetryDrawer } from "@/components/telemetry-drawer";
 import { ChatPanel } from "@/components/chat-panel";
 import { Badge } from "@/components/ui/badge";
+import { ChaptersBar } from "@/components/chapters-bar";
 import { useRealtime } from "@/lib/realtime";
-import { DEMO_COPROMPTS, DEMO_DIFFS, DEMO_PROMPT_FEED } from "@/lib/demo-data";
+import { DEMO_COPROMPTS, DEMO_DIFFS, DEMO_PROMPT_FEED, DEMO_CHAPTERS } from "@/lib/demo-data";
 import type { StreamSummary } from "@/lib/types";
 
 export function WatchRoom({ stream, demoMode }: { stream: StreamSummary; demoMode: boolean }) {
@@ -36,6 +37,7 @@ export function WatchRoom({ stream, demoMode }: { stream: StreamSummary; demoMod
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">
         <div className="flex flex-col gap-4">
           <LivePlayer slug={stream.slug} shieldActive={stream.shieldActive} />
+          <ChaptersBar chapters={DEMO_CHAPTERS} simulated={demoMode} />
           <TelemetryDrawer
             prompts={state.prompts}
             diffs={state.diffs}

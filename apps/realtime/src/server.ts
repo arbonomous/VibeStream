@@ -33,8 +33,36 @@ const server = createServer((req, res) => {
 
 const wss = new WebSocketServer({ server });
 
+const INGEST_TOKEN = process.env.INGEST_TOKEN ?? "dev-ingest-token";
+
 wss.on("connection", (ws, req) => {
-  const match = /^\/stream\/([a-z0-9-]+)$/i.exec(req.url ?? "");
+  const url = new URL(req.url ?? "", "http://localhost");
+  const pathname = url.pathname;
+  // Broadcaster telemetry ingest: /ingest/:slug?token=...
+  const ingest = /^\/ingest\/([a-z0-9-]+)$/i.exec(pathname);
+  if (ingest) {
+    if (url.searchParams.get("token") !== INGEST_TOKEN) {
+      ws.close(4401, "bad ingest token");
+      return;
+    }
+    const room = ingest[1]!;
+    ws.on("message", (raw) => {
+      let msg: { channel?: string; payload?: unknown };
+      try {
+        msg = JSON.parse(String(raw));
+      } catch {
+        return;
+      }
+      // Re-scrub every telemetry payload before it reaches viewers.
+      const clean = JSON.parse(scrubText(JSON.stringify(msg.payload ?? {})).text);
+      if (msg.channel === "diff") broadcast(room, { channel: "diff", diff: clean });
+      else if (msg.channel === "prompt") broadcast(room, { channel: "prompt", prompt: clean });
+      else if (msg.channel === "status") broadcast(room, { channel: "status", status: clean });
+    });
+    return;
+  }
+
+  const match = /^\/stream\/([a-z0-9-]+)$/i.exec(pathname);
   if (!match) {
     ws.close(4404, "unknown room");
     return;

@@ -72,3 +72,16 @@ export const DEMO_COPROMPTS: CoPrompt[] = [
   { id: "cp2", text: "Add a replay of the best throw at the end", author: "putt_pirate", votes: 9 },
   { id: "cp3", text: "Show FPS in the corner for nerds", author: "gl_fps", votes: 3 },
 ];
+
+export interface VodChapter {
+  id: string;
+  kind: "prompt_submitted" | "build_succeeded";
+  label: string;
+  offsetSeconds: number;
+}
+
+export const DEMO_CHAPTERS: VodChapter[] = [
+  { id: "ch1", kind: "prompt_submitted", label: "Prompt: add wind slider", offsetSeconds: 184 },
+  { id: "ch2", kind: "build_succeeded", label: "Build passed (physics update)", offsetSeconds: 411 },
+  { id: "ch3", kind: "prompt_submitted", label: "Prompt: basket chain reaction", offsetSeconds: 960 },
+];
