@@ -17,6 +17,7 @@ docker-compose.yml    Postgres + Redis + LiveKit (all free, self-hosted)
 ## Quick start (local, free)
 
 Prereqs: Node 20+, Docker, and (for the native app) Rust + Tauri prerequisites.
+On a Mac, `bash scripts/mac-check.sh` verifies everything and prints the one free install command for whatever is missing.
 
 ```bash
 cp .env.example .env          # dev defaults work as-is

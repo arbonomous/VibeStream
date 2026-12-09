@@ -14,7 +14,8 @@
     "dev:realtime": "npm run dev --workspace apps/realtime",
     "dev:desktop": "npm run dev --workspace apps/desktop-companion",
     "compose:up": "docker compose up -d",
-    "compose:down": "docker compose down"
+    "compose:down": "docker compose down",
+    "postinstall": "npm run build --workspace packages/redaction-core"
   },
   "engines": {
     "node": ">=20"
