@@ -132,6 +132,7 @@ fn check_path(path: String) -> bool {
 struct PublishState {
     child: std::sync::Mutex<Option<Child>>,
     stop: AtomicBool,
+    win: std::sync::Mutex<String>,
 }
 
 fn stop_publish_inner(state: &PublishState) {
@@ -163,12 +164,14 @@ fn start_publish(
         .map_err(|e| format!("spawn node helper: {:?}", e))?;
     let mut stdin = child.stdin.take().ok_or("helper stdin missing")?;
     *state.child.lock().unwrap() = Some(child);
+    *state.win.lock().unwrap() = window_id;
     let stop = Arc::clone(state.inner());
     std::thread::spawn(move || loop {
         if stop.stop.load(Ordering::SeqCst) {
             break;
         }
-        if let Ok(f) = capture::capture_window_png(&window_id) {
+        let wid = stop.win.lock().unwrap().clone();
+        if let Ok(f) = capture::capture_window_png(&wid) {
             if f.redacted {
                 let line = format!(
                     "{{\"png\":\"{}\",\"width\":{},\"height\":{}}}\n",
@@ -189,6 +192,12 @@ fn stop_publish(state: tauri::State<'_, Arc<PublishState>>) {
     stop_publish_inner(&state);
 }
 
+/// Retarget the native publish loop at a different window (no reconnect).
+#[tauri::command]
+fn set_publish_window(state: tauri::State<'_, Arc<PublishState>>, window_id: String) {
+    *state.win.lock().unwrap() = window_id;
+}
+
 fn main() {
     let shield = Arc::new(ShieldState {
         frozen: AtomicBool::new(false),
@@ -198,6 +207,7 @@ fn main() {
     let publish = Arc::new(PublishState {
         child: std::sync::Mutex::new(None),
         stop: AtomicBool::new(false),
+        win: std::sync::Mutex::new(String::new()),
     });
 
     tauri::Builder::default()
@@ -208,6 +218,7 @@ fn main() {
             capture_frame,
             start_publish,
             stop_publish,
+            set_publish_window,
             shield_status,
             set_allowlist,
             panic_freeze,

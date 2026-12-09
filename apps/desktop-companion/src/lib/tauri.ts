@@ -57,3 +57,6 @@ export async function startPublishNative(windowId: string, slug: string): Promis
 export async function stopPublishNative(): Promise<void> {
   await invoke("stop_publish");
 }
+export async function setPublishWindowNative(windowId: string): Promise<void> {
+  await invoke("set_publish_window", { windowId });
+}

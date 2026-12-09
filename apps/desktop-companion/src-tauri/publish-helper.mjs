@@ -20,9 +20,9 @@ const res = await fetch(`${api}/api/token`, {
   method: "POST",
   headers: { "content-type": "application/json", "x-publisher-token": publisherToken },
   body: JSON.stringify({ room: slug, identity: "broadcaster-native", role: "publisher" }),
-});
+}).catch((e) => fail(`token fetch: ${e?.cause?.code ?? e?.message ?? e} (is the web app running at ${api}?)`));
 if (!res.ok) fail(`token fetch: HTTP ${res.status}`);
-const { token } = await res.json();
+const { token } = await res.json().catch(() => fail("token fetch: bad JSON"));
 
 const lk = await import("@livekit/rtc-node");
 const room = new lk.Room();
@@ -43,7 +43,9 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       fh = png.height;
       source = new lk.VideoSource(fw, fh);
       track = lk.LocalVideoTrack.createVideoTrack("screen", source);
-      const opts = new lk.TrackPublishOptions({ source: lk.TrackSource.SOURCE_SCREENSHARE });
+      // NOTE: constructor partial-init silently drops enum fields in this
+      // rtc-ffi-bindings version; fromJson is the reliable path.
+      const opts = lk.TrackPublishOptions.fromJson({ source: 'SOURCE_SCREENSHARE' });
       await room.localParticipant.publishTrack(track, opts);
       console.log(`[publish-helper] publishing ${fw}x${fh} screenshare track`);
     }

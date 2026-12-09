@@ -3,7 +3,7 @@ import { RedactionPreviewMonitor } from "./components/RedactionPreviewMonitor";
 import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { mockScreen, processLines, DEMO_WINDOWS } from "./lib/pipeline";
-import { fetchWindows, pushAllowlist, captureFrame, isTauri, startPublishNative, stopPublishNative } from "./lib/tauri";
+import { fetchWindows, pushAllowlist, captureFrame, isTauri, startPublishNative, stopPublishNative, setPublishWindowNative } from "./lib/tauri";
 import { goLive, type PublisherHandle } from "./lib/publisher";
 
 const DEMO_ALLOW_WINDOWS: AllowWindow[] = DEMO_WINDOWS.map((w) => ({
@@ -68,7 +68,10 @@ export function App() {
   const currentWindow = useRef<string | null>(null);
   useEffect(() => {
     currentWindow.current = focusedWindowId;
-  }, [focusedWindowId]);
+    if (live && publishEngine === "native" && focusedWindowId) {
+      setPublishWindowNative(focusedWindowId).catch(() => {});
+    }
+  }, [focusedWindowId, live, publishEngine]);
   useEffect(() => {
     setFrameUrl(null); // window switched: drop the previous window's frame
     setFrameError(null);
