@@ -1,0 +1,22 @@
+{
+  "name": "vibestream",
+  "version": "0.1.0",
+  "private": true,
+  "description": "VibeStream - live streaming for AI-native developers, with a client-side zero-leak privacy shield.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "dev:web": "npm run dev --workspace apps/web",
+    "dev:realtime": "npm run dev --workspace apps/realtime",
+    "dev:desktop": "npm run dev --workspace apps/desktop-companion",
+    "compose:up": "docker compose up -d",
+    "compose:down": "docker compose down"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
