@@ -15,10 +15,11 @@ export async function goLive(opts: {
   canvas: HTMLCanvasElement;
   onTelemetry: (send: (channel: string, payload: unknown) => void) => void;
 }): Promise<PublisherHandle> {
-  const api = import.meta.env.VITE_WEB_API as string;
-  const livekitUrl = import.meta.env.VITE_LIVEKIT_URL as string;
-  const realtimeUrl = import.meta.env.VITE_REALTIME_URL as string;
-  const publisherToken = import.meta.env.VITE_PUBLISHER_TOKEN as string;
+  // Dev defaults match .env.example / livekit.yaml; env vars win when set.
+  const api = (import.meta.env.VITE_WEB_API as string) ?? "http://localhost:3000";
+  const livekitUrl = (import.meta.env.VITE_LIVEKIT_URL as string) ?? "ws://localhost:7880";
+  const realtimeUrl = (import.meta.env.VITE_REALTIME_URL as string) ?? "ws://localhost:8787";
+  const publisherToken = (import.meta.env.VITE_PUBLISHER_TOKEN as string) ?? "dev-publisher-token";
 
   // 1. Publisher-scoped LiveKit token from apps/web.
   const tokenRes = await fetch(`${api}/api/token`, {
@@ -32,7 +33,7 @@ export async function goLive(opts: {
   // 2. Publish the redacted canvas stream.
   const room = new Room();
   await room.connect(livekitUrl, token);
-  const stream = opts.canvas.captureStream(30);
+  const stream = opts.canvas.captureStream(5); // redacted frames arrive ~0.5-1 fps
   const track = new LocalVideoTrack(stream.getVideoTracks()[0]!);
   await room.localParticipant.publishTrack(track);
 

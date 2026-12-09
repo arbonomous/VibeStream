@@ -4,6 +4,7 @@ import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { mockScreen, processLines, DEMO_WINDOWS } from "./lib/pipeline";
 import { fetchWindows, pushAllowlist, captureFrame, isTauri } from "./lib/tauri";
+import { goLive, type PublisherHandle } from "./lib/publisher";
 
 const DEMO_ALLOW_WINDOWS: AllowWindow[] = DEMO_WINDOWS.map((w) => ({
   id: w.id,
@@ -24,6 +25,12 @@ export function App() {
   const [frameError, setFrameError] = useState<string | null>(null);
   const [frameRedacted, setFrameRedacted] = useState(false);
   const [frameBoxes, setFrameBoxes] = useState(0);
+  const [live, setLive] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const publishCanvas = useRef<HTMLCanvasElement>(null);
+  const publisher = useRef<PublisherHandle | null>(null);
+
+  const STREAM_SLUG = "frostridge-live"; // matches the demo stream in apps/web
 
   // Real window list via ScreenCaptureKit when running inside Tauri.
   useEffect(() => {
@@ -104,6 +111,43 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Zero-leak gate: only frames OCR-verified as redacted may reach the
+  // canvas that LiveKit publishes. Unredacted frames never get drawn.
+  useEffect(() => {
+    if (!live || !frameUrl || !frameRedacted) return;
+    const canvas = publishCanvas.current;
+    if (!canvas) return;
+    const img = new Image();
+    img.onload = () => {
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      canvas.getContext("2d")?.drawImage(img, 0, 0);
+    };
+    img.src = frameUrl;
+  }, [live, frameUrl, frameRedacted]);
+
+  async function startStop() {
+    if (live) {
+      await publisher.current?.stop();
+      publisher.current = null;
+      setLive(false);
+      return;
+    }
+    setPublishError(null);
+    try {
+      const canvas = publishCanvas.current;
+      if (!canvas) throw new Error("publish canvas missing");
+      publisher.current = await goLive({
+        slug: STREAM_SLUG,
+        canvas,
+        onTelemetry: (send) => send("status", "Manual Edit"),
+      });
+      setLive(true);
+    } catch (e) {
+      setPublishError(String(e));
+    }
+  }
+
   function toggle(id: string) {
     setWindows((ws) => {
       const next = ws.map((w) => (w.id === id ? { ...w, allowlisted: !w.allowlisted } : w));
@@ -127,10 +171,16 @@ export function App() {
         <span style={{ ...pill, ...(frozen ? pillDanger : pillShield) }}>
           {frozen ? "SHIELD PAUSED THE STREAM" : "Zero-Leak Shield Active"}
         </span>
+        {live && <span style={{ ...pill, ...pillLive }}>LIVE to {STREAM_SLUG}</span>}
         <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
           <button style={btnGhost} onClick={() => setInjectKeys((v) => !v)}>
             {injectKeys ? "Clear fake keys" : "Inject fake API keys (test)"}
           </button>
+          {isTauri && (
+            <button style={live ? btnDanger : btnPrimary} onClick={startStop}>
+              {live ? "Stop stream" : "Go Live"}
+            </button>
+          )}
           <button style={frozen ? btnShield : btnDanger} onClick={() => setFrozen((f) => !f)}>
             {frozen ? "Resume stream" : "PANIC (⌘⇧X)"}
           </button>
@@ -166,6 +216,8 @@ export function App() {
           <TelemetryPanel frozen={frozen} />
         </div>
       </div>
+      {publishError && <p style={{ color: "#ef4444", fontSize: 12, margin: 0 }}>Publish failed: {publishError}</p>}
+      <canvas ref={publishCanvas} style={{ display: "none" }} />
       <p style={{ color: "#52525b", fontSize: 11 }}>
         Window list: {windowSource === "native" ? "live via ScreenCaptureKit" : "demo (run via tauri dev for real windows)"}.
         {frameUrl ? " Preview: live window capture (~1 fps), OCR-redacted before display. LiveKit publish lands next." : " Frame preview is simulated unless a focused window is captured."}
@@ -181,3 +233,5 @@ const pillDanger: React.CSSProperties = { color: "#ef4444", borderColor: "#ef444
 const btnGhost: React.CSSProperties = { fontSize: 12, padding: "6px 12px", borderRadius: 8, border: "1px solid #27272a", background: "transparent", color: "#d4d4d8", cursor: "pointer" };
 const btnDanger: React.CSSProperties = { fontSize: 12, padding: "6px 12px", borderRadius: 8, border: "1px solid #ef4444", background: "#ef44441a", color: "#ef4444", cursor: "pointer", fontWeight: 600 };
 const btnShield: React.CSSProperties = { ...btnDanger, borderColor: "#10b981", background: "#10b9811a", color: "#10b981" };
+const btnPrimary: React.CSSProperties = { fontSize: 12, padding: "6px 12px", borderRadius: 8, border: "none", background: "#10b981", color: "#000", cursor: "pointer", fontWeight: 700 };
+const pillLive: React.CSSProperties = { color: "#ef4444", borderColor: "#ef444466", background: "#ef44441a" };
