@@ -1,0 +1,26 @@
+[package]
+name = "vibestream-broadcaster"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-leak broadcaster client for VibeStream"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+notify = "6"          # workspace file watcher (File & Workspace Guard)
+global-hotkey = "0.6" # panic hotkey registration
+ringbuf = "0.4"       # 30-second local ring buffer, purged on panic
+
+# LiveKit WebRTC publishing is wired via the livekit Rust SDK in Phase 4
+# (optional; default pipeline publishes through the web SDK bridge).
+
+[target."cfg(target_os = \"macos\")".dependencies]
+screencapturekit = "0.3"  # macOS window enumeration + occlusion
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.58", features = ["Graphics_Capture", "Foundation"] }
