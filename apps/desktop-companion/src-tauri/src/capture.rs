@@ -133,14 +133,11 @@ fn ocr_words(png: &[u8]) -> Option<Vec<OcrBox>> {
 
 /// Burn an opaque rectangle over every OCR word that matches a redaction
 /// rule. Masking the whole word box is deliberate: partial masks leak
-/// characters. Returns the box count, or None when OCR is unavailable.
-fn burn_redactions(img: &mut image::RgbaImage) -> Option<u32> {
-    // PNG round-trip for the OCR subprocess (tesseract reads images, not raw).
-    let mut cur = Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(img.clone())
-        .write_to(&mut cur, image::ImageFormat::Png)
-        .ok()?;
-    let words = ocr_words(cur.get_ref())?;
+/// characters. Runs on the DOWNSCALED frame (OCR on full Retina frames is
+/// what froze the UI). Returns the box count, or None when OCR is
+/// unavailable.
+fn burn_redactions(img: &mut image::RgbaImage, png: &[u8]) -> Option<u32> {
+    let words = ocr_words(png)?;
     let rules = crate::redact::rules();
     let (fw, fh) = (img.width(), img.height());
     let mut burned = 0u32;
@@ -176,24 +173,35 @@ pub fn capture_window_png(window_id: &str) -> Result<FramePayload, String> {
         .map_err(|e| format!("capture: {:?}", e))?;
     let (width, height) = (img.width(), img.height());
     let raw = img.into_raw();
-    let mut rgba = image::RgbaImage::from_raw(width, height, raw).ok_or("invalid pixel buffer")?;
-    // Zero-leak order: OCR + burn boxes at full resolution BEFORE downscale
-    // and BEFORE the frame goes anywhere (preview or publisher).
-    let (redacted, boxes) = match burn_redactions(&mut rgba) {
-        Some(n) => (true, n),
-        None => (false, 0),
-    };
-    let dynimg = image::DynamicImage::ImageRgba8(rgba);
-    let thumb = if width > 960 {
-        dynimg.thumbnail(960, 960 * height / width.max(1))
+    let rgba = image::RgbaImage::from_raw(width, height, raw).ok_or("invalid pixel buffer")?;
+    // Downscale FIRST (1280px keeps text legible for OCR while keeping
+    // tesseract fast), then one PNG encode reused for OCR and display.
+    const WORK_WIDTH: u32 = 1280;
+    let mut work = if width > WORK_WIDTH {
+        image::DynamicImage::ImageRgba8(rgba)
+            .thumbnail(WORK_WIDTH, WORK_WIDTH * height / width.max(1))
+            .into_rgba8()
     } else {
-        dynimg
+        rgba
     };
-    let (tw, th) = (thumb.width(), thumb.height());
     let mut cur = Cursor::new(Vec::new());
-    thumb
+    image::DynamicImage::ImageRgba8(work.clone())
         .write_to(&mut cur, image::ImageFormat::Png)
         .map_err(|e| format!("png encode: {:?}", e))?;
+    // Zero-leak order: OCR + burn boxes BEFORE the frame goes anywhere.
+    let (redacted, boxes) = match burn_redactions(&mut work, cur.get_ref()) {
+        Some(0) => (true, 0),
+        Some(n) => {
+            // Boxes burned: re-encode so the payload carries the masked frame.
+            cur = Cursor::new(Vec::new());
+            image::DynamicImage::ImageRgba8(work.clone())
+                .write_to(&mut cur, image::ImageFormat::Png)
+                .map_err(|e| format!("png re-encode: {:?}", e))?;
+            (true, n)
+        }
+        None => (false, 0),
+    };
+    let (tw, th) = (work.width(), work.height());
     use base64::Engine as _;
     Ok(FramePayload {
         window_id: window_id.to_string(),

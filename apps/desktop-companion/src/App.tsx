@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RedactionPreviewMonitor } from "./components/RedactionPreviewMonitor";
 import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
 import { TelemetryPanel } from "./components/TelemetryPanel";
@@ -53,11 +53,20 @@ export function App() {
     }
   }, [windowSource, allowlist, focusedWindowId]);
 
-  // Poll one frame per second from the focused allowlisted window.
+  // Poll the focused allowlisted window. OCR takes a beat, so: never run
+  // two captures at once (in-flight guard), 2s cadence, and keep the last
+  // good frame on screen when a capture fails or is slow.
+  const inFlight = useRef(false);
+  useEffect(() => {
+    setFrameUrl(null); // window switched: drop the previous window's frame
+    setFrameError(null);
+  }, [focusedWindowId]);
   useEffect(() => {
     if (!isTauri || windowSource !== "native" || !focusedWindowId || frozen) return;
     let cancelled = false;
-    const tick = () =>
+    const tick = () => {
+      if (inFlight.current) return;
+      inFlight.current = true;
       captureFrame(focusedWindowId)
         .then((f) => {
           if (cancelled) return;
@@ -68,11 +77,14 @@ export function App() {
         })
         .catch((e) => {
           if (cancelled) return;
-          setFrameUrl(null);
-          setFrameError(String(e));
+          setFrameError(String(e)); // keep last frame visible
+        })
+        .finally(() => {
+          inFlight.current = false;
         });
+    };
     tick();
-    const id = setInterval(tick, 1000);
+    const id = setInterval(tick, 2000);
     return () => {
       cancelled = true;
       clearInterval(id);
