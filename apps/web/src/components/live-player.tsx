@@ -13,7 +13,7 @@ import { ShieldBadge } from "./shield-badge";
 export function LivePlayer({ slug, shieldActive }: { slug: string; shieldActive: boolean }) {
   const [token, setToken] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
-  const serverUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL;
+  const serverUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL ?? "ws://localhost:7880"; // dev default; env wins
 
   useEffect(() => {
     let cancelled = false;

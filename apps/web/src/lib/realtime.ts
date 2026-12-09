@@ -23,8 +23,7 @@ export function useRealtime(streamSlug: string, fallback: Omit<RealtimeState, "c
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
-    const base = process.env.NEXT_PUBLIC_REALTIME_URL;
-    if (!base) return;
+    const base = process.env.NEXT_PUBLIC_REALTIME_URL ?? "ws://localhost:8787"; // dev default; env wins
     let ws: WebSocket;
     try {
       ws = new WebSocket(`${base}/stream/${streamSlug}`);

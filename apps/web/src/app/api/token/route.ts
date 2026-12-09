@@ -22,11 +22,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "publisher not authorized" }, { status: 401 });
     }
   }
-  const key = process.env.LIVEKIT_API_KEY;
-  const secret = process.env.LIVEKIT_API_SECRET;
-  if (!key || !secret) {
-    return NextResponse.json({ error: "livekit not configured" }, { status: 503 });
-  }
+  // Dev defaults match livekit.yaml (localhost only). Set real keys via env.
+  const key = process.env.LIVEKIT_API_KEY ?? "devkey";
+  const secret = process.env.LIVEKIT_API_SECRET ?? "secret";
   const at = new AccessToken(key, secret, { identity, ttl: "1h" });
   at.addGrant({ room, roomJoin: true, canPublish: isPublisher, canSubscribe: true });
   return NextResponse.json({ token: await at.toJwt() });
