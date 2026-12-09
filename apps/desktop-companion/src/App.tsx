@@ -22,6 +22,8 @@ export function App() {
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
   const [frameUrl, setFrameUrl] = useState<string | null>(null);
   const [frameError, setFrameError] = useState<string | null>(null);
+  const [frameRedacted, setFrameRedacted] = useState(false);
+  const [frameBoxes, setFrameBoxes] = useState(0);
 
   // Real window list via ScreenCaptureKit when running inside Tauri.
   useEffect(() => {
@@ -60,6 +62,8 @@ export function App() {
         .then((f) => {
           if (cancelled) return;
           setFrameUrl(`data:image/png;base64,${f.png_base64}`);
+          setFrameRedacted(f.redacted);
+          setFrameBoxes(f.boxes);
           setFrameError(null);
         })
         .catch((e) => {
@@ -104,7 +108,7 @@ export function App() {
   );
 
   return (
-    <main style={{ maxWidth: 1100, margin: "0 auto", padding: 20, display: "grid", gap: 16 }}>
+    <main style={{ maxWidth: 1400, margin: "0 auto", padding: 20, display: "grid", gap: 16 }}>
       <header style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <span style={logo}>⌁</span>
         <h1 style={{ margin: 0, fontSize: 18 }}>VibeStream Broadcaster</h1>
@@ -120,7 +124,8 @@ export function App() {
           </button>
         </div>
       </header>
-      <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16, alignItems: "start" }}>
+      <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
+        <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 10 }}>
         {windowSource === "native" && (
           <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#a1a1aa" }}>
             Focused window (this is what gets captured)
@@ -135,15 +140,23 @@ export function App() {
             </select>
           </label>
         )}
-        <RedactionPreviewMonitor lines={masked} frozen={frozen} frameUrl={frameUrl} frameError={frameError} />
-        <div style={{ display: "grid", gap: 16 }}>
+        <RedactionPreviewMonitor
+          lines={masked}
+          frozen={frozen}
+          frameUrl={frameUrl}
+          frameError={frameError}
+          frameRedacted={frameRedacted}
+          frameBoxes={frameBoxes}
+        />
+        </div>
+        <div style={{ width: 320, flexShrink: 0, display: "grid", gap: 16 }}>
           <AllowlistPanel windows={windows} source={windowSource} onToggle={toggle} />
           <TelemetryPanel frozen={frozen} />
         </div>
       </div>
       <p style={{ color: "#52525b", fontSize: 11 }}>
         Window list: {windowSource === "native" ? "live via ScreenCaptureKit" : "demo (run via tauri dev for real windows)"}.
-        {frameUrl ? " Preview: live window capture (1 fps); redaction + LiveKit publish land next." : " Frame preview is simulated unless a focused window is captured."}
+        {frameUrl ? " Preview: live window capture (~1 fps), OCR-redacted before display. LiveKit publish lands next." : " Frame preview is simulated unless a focused window is captured."}
       </p>
     </main>
   );

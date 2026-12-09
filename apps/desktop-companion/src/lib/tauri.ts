@@ -40,6 +40,9 @@ export interface FramePayload {
   png_base64: string;
   width: number;
   height: number;
+  /** false = OCR unavailable, frame is NOT redacted (never publish). */
+  redacted: boolean;
+  boxes: number;
 }
 
 /** Capture one frame of an allowlisted window (null outside Tauri). */

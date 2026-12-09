@@ -75,6 +75,91 @@ pub struct FramePayload {
     pub png_base64: String,
     pub width: u32,
     pub height: u32,
+    /// False when OCR was unavailable and the frame is NOT redacted; the UI
+    /// must label it and the publisher must refuse to send it.
+    pub redacted: bool,
+    /// Number of secret regions burned into this frame.
+    pub boxes: u32,
+}
+
+struct OcrBox {
+    left: u32,
+    top: u32,
+    width: u32,
+    height: u32,
+    text: String,
+}
+
+/// Word boxes from `tesseract stdin stdout tsv` (brew install tesseract).
+/// Returns None when tesseract is not installed or fails.
+fn ocr_words(png: &[u8]) -> Option<Vec<OcrBox>> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("tesseract")
+        .args(["stdin", "stdout", "tsv"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    child.stdin.take()?.write_all(png).ok()?;
+    let out = child.wait_with_output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let tsv = String::from_utf8_lossy(&out.stdout);
+    let mut boxes = Vec::new();
+    for line in tsv.lines().skip(1) {
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() < 12 || f[0] != "5" {
+            continue; // level 5 = word
+        }
+        let text = f[11].trim();
+        if text.is_empty() {
+            continue;
+        }
+        let (Ok(left), Ok(top), Ok(width), Ok(height)) = (
+            f[6].parse::<u32>(),
+            f[7].parse::<u32>(),
+            f[8].parse::<u32>(),
+            f[9].parse::<u32>(),
+        ) else {
+            continue;
+        };
+        boxes.push(OcrBox { left, top, width, height, text: text.to_string() });
+    }
+    Some(boxes)
+}
+
+/// Burn an opaque rectangle over every OCR word that matches a redaction
+/// rule. Masking the whole word box is deliberate: partial masks leak
+/// characters. Returns the box count, or None when OCR is unavailable.
+fn burn_redactions(img: &mut image::RgbaImage) -> Option<u32> {
+    // PNG round-trip for the OCR subprocess (tesseract reads images, not raw).
+    let mut cur = Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img.clone())
+        .write_to(&mut cur, image::ImageFormat::Png)
+        .ok()?;
+    let words = ocr_words(cur.get_ref())?;
+    let rules = crate::redact::rules();
+    let (fw, fh) = (img.width(), img.height());
+    let mut burned = 0u32;
+    for w in words {
+        let hit = rules.iter().any(|r| r.pattern.is_match(&w.text))
+            || (w.text.len() >= 20 && crate::redact::shannon_entropy(&w.text) >= 4.5);
+        if !hit {
+            continue;
+        }
+        let x2 = (w.left + w.width).min(fw);
+        let y2 = (w.top + w.height).min(fh);
+        for y in w.top.min(fh)..y2 {
+            for x in w.left.min(fw)..x2 {
+                img.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+            }
+        }
+        burned += 1;
+    }
+    Some(burned)
 }
 
 /// Capture one frame of a window by id and return it as a downscaled PNG
@@ -91,7 +176,13 @@ pub fn capture_window_png(window_id: &str) -> Result<FramePayload, String> {
         .map_err(|e| format!("capture: {:?}", e))?;
     let (width, height) = (img.width(), img.height());
     let raw = img.into_raw();
-    let rgba = image::RgbaImage::from_raw(width, height, raw).ok_or("invalid pixel buffer")?;
+    let mut rgba = image::RgbaImage::from_raw(width, height, raw).ok_or("invalid pixel buffer")?;
+    // Zero-leak order: OCR + burn boxes at full resolution BEFORE downscale
+    // and BEFORE the frame goes anywhere (preview or publisher).
+    let (redacted, boxes) = match burn_redactions(&mut rgba) {
+        Some(n) => (true, n),
+        None => (false, 0),
+    };
     let dynimg = image::DynamicImage::ImageRgba8(rgba);
     let thumb = if width > 960 {
         dynimg.thumbnail(960, 960 * height / width.max(1))
@@ -109,5 +200,7 @@ pub fn capture_window_png(window_id: &str) -> Result<FramePayload, String> {
         png_base64: base64::engine::general_purpose::STANDARD.encode(cur.into_inner()),
         width: tw,
         height: th,
+        redacted,
+        boxes,
     })
 }
