@@ -5,9 +5,15 @@ import { MaskedLine } from "../lib/pipeline";
 export function RedactionPreviewMonitor({
   lines,
   frozen,
+  frameUrl,
+  frameError,
 }: {
   lines: MaskedLine[];
   frozen: boolean;
+  /** Live captured frame (data URL). When set, the mock lines are replaced. */
+  frameUrl?: string | null;
+  /** Last capture error (e.g. permission denied, window gone). */
+  frameError?: string | null;
 }) {
   const maskedCount = useMemo(() => lines.filter((l) => l.masked).length, [lines]);
   return (
@@ -15,11 +21,20 @@ export function RedactionPreviewMonitor({
       <header style={panelHeader}>
         <h2 style={h2}>Redaction Preview Monitor</h2>
         <span style={{ ...pill, ...(frozen ? pillDanger : pillShield) }}>
-          {frozen ? "STREAM PAUSED - ring buffer purged" : `${maskedCount} masked region${maskedCount === 1 ? "" : "s"}`}
+          {frozen
+            ? "STREAM PAUSED - ring buffer purged"
+            : frameUrl
+              ? "live capture - redaction lands next step"
+              : `${maskedCount} masked region${maskedCount === 1 ? "" : "s"}`}
         </span>
       </header>
       <div style={{ ...monitor, opacity: frozen ? 0.15 : 1 }}>
-        {lines.map((l) => (
+        {frameUrl ? (
+          <img src={frameUrl} alt="live window frame" style={{ width: "100%", display: "block", borderRadius: 4 }} />
+        ) : frameError ? (
+          <div style={{ color: "#f59e0b", fontSize: 12, padding: 20, textAlign: "center" }}>{frameError}</div>
+        ) : (
+          lines.map((l) => (
           <div key={l.id} style={lineRow}>
             <span style={winTag}>{l.windowId}</span>
             {l.masked ? (
@@ -28,9 +43,10 @@ export function RedactionPreviewMonitor({
               </span>
             ) : (
               <code style={code}>{l.text}</code>
-            )}
-          </div>
-        ))}
+              )}
+            </div>
+          ))
+        )}
       </div>
       <p style={hint}>This is the viewer's frame. Black boxes are burned in before encoding; the original pixels never leave this machine.</p>
     </section>

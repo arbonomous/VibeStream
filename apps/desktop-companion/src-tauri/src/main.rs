@@ -84,6 +84,23 @@ fn set_allowlist(state: tauri::State<'_, Arc<ShieldState>>, windows: Vec<String>
     *state.allowlist.lock().unwrap() = windows;
 }
 
+/// Capture one frame of an allowlisted window for the preview monitor.
+/// Refuses when the stream is frozen (panic) or the window is not allowlisted.
+#[tauri::command]
+fn capture_frame(
+    state: tauri::State<'_, Arc<ShieldState>>,
+    window_id: String,
+) -> Result<capture::FramePayload, String> {
+    if state.frozen.load(Ordering::SeqCst) {
+        return Err("stream frozen by panic hotkey".to_string());
+    }
+    let allow = state.allowlist.lock().unwrap().clone();
+    if !allow.contains(&window_id) {
+        return Err("window not allowlisted".to_string());
+    }
+    capture::capture_window_png(&window_id)
+}
+
 /// Panic: freeze + mute + purge the trailing 30s ring buffer.
 #[tauri::command]
 fn panic_freeze(state: tauri::State<'_, Arc<ShieldState>>) -> bool {
@@ -120,6 +137,7 @@ fn main() {
         .manage(shield)
         .invoke_handler(tauri::generate_handler![
             list_windows,
+            capture_frame,
             shield_status,
             set_allowlist,
             panic_freeze,

@@ -16,6 +16,8 @@ notify = "6"          # workspace file watcher (File & Workspace Guard)
 global-hotkey = "0.6" # panic hotkey registration
 ringbuf = "0.4"       # 30-second local ring buffer, purged on panic
 xcap = "0.3"          # cross-platform window enumeration + capture (ScreenCaptureKit on macOS)
+image = { version = "0.25", default-features = false, features = ["png"] }
+base64 = "0.22"
 
 # LiveKit WebRTC publishing is wired via the livekit Rust SDK in Phase 4
 # (optional; default pipeline publishes through the web SDK bridge).

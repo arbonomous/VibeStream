@@ -34,3 +34,15 @@ export async function pushAllowlist(ids: string[]): Promise<void> {
     /* keep UI state anyway */
   }
 }
+
+export interface FramePayload {
+  window_id: string;
+  png_base64: string;
+  width: number;
+  height: number;
+}
+
+/** Capture one frame of an allowlisted window (null outside Tauri). */
+export async function captureFrame(windowId: string): Promise<FramePayload> {
+  return await invoke<FramePayload>("capture_frame", { windowId });
+}

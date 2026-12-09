@@ -66,3 +66,48 @@ pub fn demo_windows() -> Vec<WindowInfo> {
         WindowInfo { id: "messages".into(), title: "Messages".into(), app: "Messages".into(), allowlisted: false },
     ]
 }
+
+use std::io::Cursor;
+
+#[derive(Serialize)]
+pub struct FramePayload {
+    pub window_id: String,
+    pub png_base64: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Capture one frame of a window by id and return it as a downscaled PNG
+/// (max 960px wide) for the preview monitor. Redaction boxes are burned in
+/// by the caller in the next step before anything is published.
+pub fn capture_window_png(window_id: &str) -> Result<FramePayload, String> {
+    let windows = xcap::Window::all().map_err(|e| format!("enumerate: {:?}", e))?;
+    let target = windows
+        .into_iter()
+        .find(|w| format!("{}", w.id()) == window_id)
+        .ok_or_else(|| "window no longer exists".to_string())?;
+    let img = target
+        .capture_image()
+        .map_err(|e| format!("capture: {:?}", e))?;
+    let (width, height) = (img.width(), img.height());
+    let raw = img.into_raw();
+    let rgba = image::RgbaImage::from_raw(width, height, raw).ok_or("invalid pixel buffer")?;
+    let dynimg = image::DynamicImage::ImageRgba8(rgba);
+    let thumb = if width > 960 {
+        dynimg.thumbnail(960, 960 * height / width.max(1))
+    } else {
+        dynimg
+    };
+    let (tw, th) = (thumb.width(), thumb.height());
+    let mut cur = Cursor::new(Vec::new());
+    thumb
+        .write_to(&mut cur, image::ImageFormat::Png)
+        .map_err(|e| format!("png encode: {:?}", e))?;
+    use base64::Engine as _;
+    Ok(FramePayload {
+        window_id: window_id.to_string(),
+        png_base64: base64::engine::general_purpose::STANDARD.encode(cur.into_inner()),
+        width: tw,
+        height: th,
+    })
+}

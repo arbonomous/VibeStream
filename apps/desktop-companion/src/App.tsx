@@ -3,7 +3,7 @@ import { RedactionPreviewMonitor } from "./components/RedactionPreviewMonitor";
 import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
 import { TelemetryPanel } from "./components/TelemetryPanel";
 import { mockScreen, processLines, DEMO_WINDOWS } from "./lib/pipeline";
-import { fetchWindows, pushAllowlist } from "./lib/tauri";
+import { fetchWindows, pushAllowlist, captureFrame, isTauri } from "./lib/tauri";
 
 const DEMO_ALLOW_WINDOWS: AllowWindow[] = DEMO_WINDOWS.map((w) => ({
   id: w.id,
@@ -19,6 +19,9 @@ export function App() {
   );
   const [frozen, setFrozen] = useState(false);
   const [focused] = useState("ide");
+  const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
+  const [frameUrl, setFrameUrl] = useState<string | null>(null);
+  const [frameError, setFrameError] = useState<string | null>(null);
 
   // Real window list via ScreenCaptureKit when running inside Tauri.
   useEffect(() => {
@@ -40,6 +43,37 @@ export function App() {
   }, []);
 
   const allowlist = useMemo(() => windows.filter((w) => w.allowlisted).map((w) => w.id), [windows]);
+
+  // Default the preview's focused window to the first allowlisted one.
+  useEffect(() => {
+    if (windowSource === "native" && !focusedWindowId && allowlist.length > 0) {
+      setFocusedWindowId(allowlist[0]!);
+    }
+  }, [windowSource, allowlist, focusedWindowId]);
+
+  // Poll one frame per second from the focused allowlisted window.
+  useEffect(() => {
+    if (!isTauri || windowSource !== "native" || !focusedWindowId || frozen) return;
+    let cancelled = false;
+    const tick = () =>
+      captureFrame(focusedWindowId)
+        .then((f) => {
+          if (cancelled) return;
+          setFrameUrl(`data:image/png;base64,${f.png_base64}`);
+          setFrameError(null);
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          setFrameUrl(null);
+          setFrameError(String(e));
+        });
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [focusedWindowId, windowSource, frozen]);
 
   // Panic hotkey: Cmd+Shift+X / Ctrl+Shift+X freezes video, mutes audio and
   // purges the trailing 30s ring buffer (Rust side does the real purge).
@@ -87,7 +121,21 @@ export function App() {
         </div>
       </header>
       <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 16, alignItems: "start" }}>
-        <RedactionPreviewMonitor lines={masked} frozen={frozen} />
+        {windowSource === "native" && (
+          <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "#a1a1aa" }}>
+            Focused window (this is what gets captured)
+            <select
+              value={focusedWindowId ?? ""}
+              onChange={(e) => setFocusedWindowId(e.target.value)}
+              style={{ background: "#18181b", color: "#fafafa", border: "1px solid #27272a", borderRadius: 6, padding: "6px 10px", fontSize: 12, maxWidth: 420 }}
+            >
+              {windows.filter((w) => w.allowlisted).map((w) => (
+                <option key={w.id} value={w.id}>{w.label}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <RedactionPreviewMonitor lines={masked} frozen={frozen} frameUrl={frameUrl} frameError={frameError} />
         <div style={{ display: "grid", gap: 16 }}>
           <AllowlistPanel windows={windows} source={windowSource} onToggle={toggle} />
           <TelemetryPanel frozen={frozen} />
@@ -95,7 +143,7 @@ export function App() {
       </div>
       <p style={{ color: "#52525b", fontSize: 11 }}>
         Window list: {windowSource === "native" ? "live via ScreenCaptureKit" : "demo (run via tauri dev for real windows)"}.
-        Frame preview is still simulated this step; real capture + redacted LiveKit publish land next.
+        {frameUrl ? " Preview: live window capture (1 fps); redaction + LiveKit publish land next." : " Frame preview is simulated unless a focused window is captured."}
       </p>
     </main>
   );
