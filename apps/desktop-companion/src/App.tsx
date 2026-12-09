@@ -126,6 +126,20 @@ export function App() {
     img.src = frameUrl;
   }, [live, frameUrl, frameRedacted]);
 
+  const goLiveBlockReason: string | null = !isTauri
+    ? "Go Live needs the desktop app (npm run tauri dev), not a browser tab"
+    : windowSource !== "native"
+      ? "No live windows yet - grant Screen Recording permission, then relaunch"
+      : !focusedWindowId
+        ? "Pick a focused window to capture (dropdown above the preview)"
+        : frozen
+          ? "Stream is paused - hit Resume stream first"
+          : !frameUrl
+            ? "Waiting for the first captured frame..."
+            : !frameRedacted
+              ? "Frames are not redacted - run: brew install tesseract, then wait a few seconds"
+              : null;
+
   async function startStop() {
     if (live) {
       await publisher.current?.stop();
@@ -165,7 +179,7 @@ export function App() {
 
   return (
     <main style={{ maxWidth: 1400, margin: "0 auto", padding: 20, display: "grid", gap: 16 }}>
-      <header style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <header style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
         <span style={logo}>⌁</span>
         <h1 style={{ margin: 0, fontSize: 18 }}>VibeStream Broadcaster</h1>
         <span style={{ ...pill, ...(frozen ? pillDanger : pillShield) }}>
@@ -176,11 +190,22 @@ export function App() {
           <button style={btnGhost} onClick={() => setInjectKeys((v) => !v)}>
             {injectKeys ? "Clear fake keys" : "Inject fake API keys (test)"}
           </button>
-          {isTauri && (
-            <button style={live ? btnDanger : btnPrimary} onClick={startStop}>
+          <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 2 }}>
+            <button
+              style={{
+                ...(live ? btnDanger : btnPrimary),
+                ...(!live && goLiveBlockReason ? { opacity: 0.5, cursor: "not-allowed" } : {}),
+              }}
+              disabled={!live && goLiveBlockReason !== null}
+              title={!live && goLiveBlockReason ? goLiveBlockReason : undefined}
+              onClick={startStop}
+            >
               {live ? "Stop stream" : "Go Live"}
             </button>
-          )}
+            {!live && goLiveBlockReason && (
+              <span style={{ fontSize: 10, color: "#f59e0b", maxWidth: 220 }}>{goLiveBlockReason}</span>
+            )}
+          </span>
           <button style={frozen ? btnShield : btnDanger} onClick={() => setFrozen((f) => !f)}>
             {frozen ? "Resume stream" : "PANIC (⌘⇧X)"}
           </button>
