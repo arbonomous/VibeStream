@@ -3,6 +3,7 @@ import {
   customType,
   text,
   integer,
+  uuid,
   boolean,
   timestamp,
   jsonb,
@@ -28,6 +29,8 @@ export const streams = pgTable("streams", {
   stack: jsonb("stack").$type<string[]>().notNull().default([]),
   livekitRoom: text("livekit_room").notNull(),
   startedAt: timestamp("started_at", { withTimezone: true }),
+  lastCaptureAt: timestamp("last_capture_at", { withTimezone: true }),
+  publisherSession: uuid("publisher_session"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),

@@ -57,8 +57,12 @@ A separate local synthetic test window is built into the desktop UI, not allowli
 
 The watch room now shows fresh, authenticated broadcaster-reported capture state and removes it after the publisher stops or state goes stale. It does not claim that OCR can guarantee protection. In the production watch room, two Chromium viewers saw the privacy state and actual stock card over LiveKit, then returned to the scanned synthetic window on resumption. The card also removed the separately enabled reviewed audio track. This validates delivery and display, not macOS OS focus, Cursor paste handling or authorization to capture real data.
 
+## Milestone 14: Postgres stream metadata and lifecycle
+
+An admin-only CLI assigns a display profile and title to an already registered room without changing access. Authenticated capture events update the stored stream lifecycle; disconnect drops its live state, and stale heartbeats are excluded in the directory. Disposable Postgres verified an open fixture's title/profile, offline before the first frame, live after a capture report, offline when a timestamp was stale and offline after disconnect. Private metadata stayed out of the directory. The same test exercised the reviewed replay. These are operator-managed profiles, not end-user sign-in accounts.
+
 ## Still to build against the original specification
 
-- Continuous PostgreSQL stream lifecycle persistence, on-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
+- On-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
 - On-device global panic verification, system-wide or on-device clipboard safeguards, native verification of recording purge timing, live microphone capture, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

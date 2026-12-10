@@ -11,6 +11,7 @@ export async function listStreams(): Promise<{
 }> {
   const db = getDb();
   if (!db) return { data: DEMO_STREAMS, source: "demo" };
+  const now = Date.now();
   const rows = await db
     .select({ stream: streams, displayName: users.displayName })
     .from(streams)
@@ -25,7 +26,8 @@ export async function listStreams(): Promise<{
       slug: r.slug,
       title: r.title,
       streamer: displayName,
-      live: r.live,
+      live:
+        r.live && !!r.lastCaptureAt && now - r.lastCaptureAt.getTime() < 12_000,
       viewers: 0,
       shieldActive: false,
       stack: r.stack,

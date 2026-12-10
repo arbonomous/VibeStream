@@ -49,6 +49,11 @@ export default async function DirectoryPage() {
               <Link key={room.id} href={`/watch/${room.slug}`}>
                 <Card className="h-full hover:border-shield/50">
                   <h3 className="font-semibold">{room.title}</h3>
+                  {room.live && (
+                    <Badge tone="warn" className="mt-2">
+                      Live
+                    </Badge>
+                  )}
                   <p className="mt-2 text-xs text-zinc-400">{room.streamer}</p>
                 </Card>
               </Link>

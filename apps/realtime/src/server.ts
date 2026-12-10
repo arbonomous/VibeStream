@@ -2,7 +2,13 @@ import { RedisState } from "./redis-state.js";
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
-import { canJoin, chatHistory, storeChat } from "@vibestream/rooms";
+import {
+  canJoin,
+  chatHistory,
+  storeChat,
+  touchStream,
+  finishStream,
+} from "@vibestream/rooms";
 import { scrubText } from "@vibestream/redaction-core";
 
 const MAX_ROOMS = 200;
@@ -283,6 +289,7 @@ wss.on("connection", async (ws, req) => {
     } else active.viewers.delete(ws);
     active.pending = active.pending
       .then(async () => {
+        if (ingest) await finishStream(slug, connectionId);
         await persist(slug, active);
         snapshot(active);
       })
@@ -392,6 +399,10 @@ wss.on("connection", async (ws, req) => {
           ) {
             if (active.broadcaster !== ws) return;
             active.capture = { mode: payload, observedAt: Date.now() };
+            if (active.started !== null)
+              await touchStream(slug, connectionId, active.started).catch(
+                () => {},
+              );
             snapshot(active);
             return;
           } else if (msg.channel === "status" && STATUSES.includes(payload)) {

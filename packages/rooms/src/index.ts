@@ -106,3 +106,26 @@ export async function reviewedReplay(slug: string, hash: string) {
   );
   return rows[0]?.chapters ?? null;
 }
+
+export async function touchStream(
+  slug: string,
+  session: string,
+  started: number,
+) {
+  const pool = db();
+  if (!pool) return;
+  await pool.query(
+    `UPDATE streams s SET publisher_session=$2, live=true,
+    started_at=CASE WHEN publisher_session=$2 THEN started_at ELSE $3 END, last_capture_at=clock_timestamp()
+    WHERE s.slug=$1 AND EXISTS (SELECT 1 FROM room_access a WHERE a.slug=s.slug)`,
+    [slug, session, new Date(started)],
+  );
+}
+export async function finishStream(slug: string, session: string) {
+  const pool = db();
+  if (!pool) return;
+  await pool.query(
+    `UPDATE streams SET publisher_session=NULL,live=false WHERE slug=$1 AND publisher_session=$2`,
+    [slug, session],
+  );
+}
