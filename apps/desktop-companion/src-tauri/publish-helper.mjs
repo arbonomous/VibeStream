@@ -4,6 +4,7 @@ import { PNG } from "pngjs";
 import { createInterface } from "node:readline";
 import WebSocket from "ws";
 import { readNarration, playNarration } from "./local-audio.mjs";
+import { openMicrophoneTrack } from "./live-microphone.mjs";
 import { startRecorder } from "./replay-recorder.mjs";
 import { makeWorkspaceSidecar } from "./workspace-sidecar.mjs";
 
@@ -45,6 +46,9 @@ async function start() {
   let stopSidecar;
   let recorder;
   let narration;
+  let microphone;
+  let micGeneration = 0;
+  let micUntil = 0;
   let lastSafe = -Infinity;
   let captureState;
   let sentStateAt = -Infinity;
@@ -52,9 +56,44 @@ async function start() {
   async function endAudio() {
     const current = narration;
     narration = undefined;
-    await current?.stop().catch(() => {});
+    const mic = microphone;
+    microphone = undefined;
+    micGeneration++;
+    micUntil = 0;
+    await Promise.all([
+      current?.stop().catch(() => {}),
+      mic?.stop().catch(() => {}),
+    ]);
   }
 
+  let openingMic = false;
+  async function armMic() {
+    if (
+      openingMic ||
+      !micUntil ||
+      performance.now() > micUntil ||
+      !safeAudio() ||
+      microphone?.active ||
+      narration?.active
+    )
+      return;
+    micUntil = 0;
+    openingMic = true;
+    const generation = ++micGeneration;
+    try {
+      microphone = await openMicrophoneTrack(
+        lk,
+        room,
+        () => safeAudio() && generation === micGeneration,
+        () => console.log("MIC inactive"),
+      );
+      if (microphone) console.log("MIC active");
+    } catch {
+      console.log("MIC failed");
+    } finally {
+      openingMic = false;
+    }
+  }
   let finalizing = false;
   async function finishRecording(report = false, discard = !report) {
     const current = recorder;
@@ -103,8 +142,28 @@ async function start() {
       break;
     }
     if (!msg.png) {
-      if (msg.channel === "audio_start") {
-        if (ingestReady && safeAudio() && !narration?.active) {
+      if (msg.channel === "microphone_start") {
+        if (
+          ingestReady &&
+          !narration?.active &&
+          !microphone?.active &&
+          !openingMic
+        ) {
+          micUntil = performance.now() + 8000;
+          void armMic();
+        }
+      } else if (msg.channel === "microphone_pcm") {
+        microphone?.push(msg.payload);
+      } else if (msg.channel === "microphone_stop") {
+        void endAudio();
+      } else if (msg.channel === "audio_start") {
+        if (
+          ingestReady &&
+          safeAudio() &&
+          !narration?.active &&
+          !microphone?.active &&
+          !openingMic
+        ) {
           try {
             const clip = await readNarration(msg.payload?.path);
             if (safeAudio()) {
@@ -172,10 +231,15 @@ async function start() {
     }
     const encoded = Buffer.from(msg.png, "base64");
     const png = PNG.sync.read(encoded);
-    if (msg.privateCard === false) lastSafe = performance.now();
-    else {
+    if (msg.privateCard === false) {
+      lastSafe = performance.now();
+      void armMic();
+    } else {
       lastSafe = -Infinity;
-      void endAudio();
+      // The initial user-requested countdown may wait for refocus, but an
+      // already published or currently opening track must never auto-resume.
+      if (narration?.active || microphone?.active || openingMic)
+        void endAudio();
     }
     if (!source) {
       width = png.width;

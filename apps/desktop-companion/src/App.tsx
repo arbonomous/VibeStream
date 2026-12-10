@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RedactionPreviewMonitor } from "./components/RedactionPreviewMonitor";
 import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
+import { MicrophoneSharing } from "./components/MicrophoneSharing";
 import { AudioSharing } from "./components/AudioSharing";
 import { FocusGuard } from "./components/FocusGuard";
 import { Recording } from "./components/Recording";
@@ -427,6 +428,7 @@ export function App() {
           <WorkspaceSharing live={status === "live" && !frozen} />
           <Recording live={status === "live" && !frozen} />
           <AudioSharing live={status === "live" && !frozen} />
+          <MicrophoneSharing live={status === "live" && !frozen} />
           <FocusGuard
             locked={active || busy}
             enabled={focusGuard}

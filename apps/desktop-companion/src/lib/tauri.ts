@@ -55,3 +55,8 @@ export const applyFocusGuard = (path: string) =>
   invoke<void>("set_focus_guard", { path });
 
 export const showPrivacyFixture = () => invoke<void>("show_privacy_fixture");
+
+export const microphoneActive = () => invoke<boolean>("microphone_active");
+
+export const experimentalMicrophoneEnabled = () =>
+  invoke<boolean>("experimental_microphone_enabled");

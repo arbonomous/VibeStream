@@ -72,7 +72,7 @@ An optional `vibestream-events.jsonl` file in that workspace can carry new, opt-
 
 ## Optional reviewed narration
 
-The Broadcaster can play one explicitly reviewed, local 48 kHz mono PCM16 WAV to connected viewers. It is off by default, never opens a microphone or system audio device, and is not included in a local video recording. Viewers may need to click **Enable broadcast audio**. A privacy card or stalled video stops the narration; it does not resume automatically. This is file playback, not live microphone support.
+The Broadcaster can play one explicitly reviewed, local 48 kHz mono PCM16 WAV to connected viewers. It is off by default, never opens a microphone or system audio device, and is not included in a local video recording. Viewers may need to click **Enable broadcast audio**. A privacy card or stalled video stops the narration; it does not resume automatically. This is file playback, not live microphone capture. An experimental microphone control is hidden unless the native process starts with `VS_EXPERIMENTAL_MICROPHONE=1`. Its LiveKit transport was checked with generated PCM only. It requires explicit selection of a non-default device, gives an eight-second window to refocus the shared app, and stops on privacy or source loss without automatically resuming. Audio is not scrubbed or recorded. Do not enable it for real use until the packaged OS permission, explicit device selection, and panic/Cursor interaction have been verified.
 
 ## Optional editor Focus Guard (unverified on Cursor)
 

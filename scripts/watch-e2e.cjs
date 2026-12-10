@@ -263,6 +263,63 @@ const opts = {
           "PASS: two browsers subscribed to the explicit synthetic WAV and the privacy marker removed the audio track",
         );
       }
+      if (process.env.VS_TEST_PCM_MIC === "1") {
+        const noAudio = () =>
+          Promise.all(
+            [a, b].map((p) =>
+              p.waitForFunction(() => !document.querySelector("audio")),
+            ),
+          );
+        const hasAudio = () =>
+          Promise.all(
+            [a, b].map((p) =>
+              p.waitForFunction(() =>
+                document
+                  .querySelector("audio")
+                  ?.srcObject?.getAudioTracks()
+                  .some((track) => track.readyState === "live"),
+              ),
+            ),
+          );
+        const tap = Buffer.alloc(1920);
+        for (let i = 0; i < 960; i++)
+          tap.writeInt16LE(
+            Math.round(Math.sin((i * 2 * Math.PI * 440) / 48000) * 1000),
+            i * 2,
+          );
+        // Synthetic PCM presents no physical, browser, or system microphone.
+        const pulse = () => message("microphone_pcm", tap.toString("base64"));
+        pulse();
+        await noAudio();
+        privateCard = true;
+        await a.getByText("Private window", { exact: true }).waitFor();
+        message("microphone_start", {});
+        await new Promise((r) => setTimeout(r, 150));
+        await noAudio();
+        privateCard = false;
+        const feed = setInterval(pulse, 20);
+        try {
+          await waitLog("MIC active");
+          await hasAudio();
+          privateCard = true;
+          await noAudio();
+          privateCard = false;
+          await a
+            .getByText("Broadcaster reports scanning", { exact: true })
+            .waitFor();
+          await new Promise((r) => setTimeout(r, 650));
+          await noAudio();
+          message("microphone_start", {});
+          await hasAudio();
+          message("microphone_stop", {});
+          await noAudio();
+        } finally {
+          clearInterval(feed);
+        }
+        console.log(
+          "PASS: synthetic live PCM stayed off until armed and refocused, reached two viewers, and never auto-resumed after a privacy cut",
+        );
+      }
       const media = await a
         .locator("video")
         .evaluate((v) => ({ width: v.videoWidth, height: v.videoHeight }));

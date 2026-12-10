@@ -47,7 +47,7 @@ The tested local CLI creates a private workspace feed and accepts explicit promp
 
 ## Milestone 11: optional reviewed audio track
 
-The publisher can play one explicitly selected local mono PCM WAV, with no microphone or system audio capture. Two actual Chromium viewers received a LiveKit audio track from a generated sine-wave WAV; a synthetic private-card signal removed the track from both. The provider token allows only the screen and screen-audio sources for the authenticated publisher. The same test verified post-scan draft recording, live video and room actions. Native Tauri audio control and OS behavior are not covered by this test, and live microphone capture remains unimplemented.
+The publisher can play one explicitly selected local mono PCM WAV, with no microphone or system audio capture. Two actual Chromium viewers received a LiveKit audio track from a generated sine-wave WAV; a synthetic private-card signal removed the track from both. The provider token allows only the screen and screen-audio sources for the authenticated publisher. The same test verified post-scan draft recording, live video and room actions. Native Tauri audio control and OS behavior are not covered by this test, and live microphone capture was not part of that milestone.
 
 ## Milestone 12: synthetic preview and opt-in editor paste guard
 
@@ -74,3 +74,7 @@ An admin-only CLI assigns a display profile and title to an already registered r
 ## Milestone 16: shared gate in a real X11 transition test
 
 The real-window fixture now invokes the same gate as the Tauri preview and publisher. With two synthetic Chromium windows in Xvfb, it checked an explicit unsafe signal, stale signal, fresh sustained healthy signal, focus moving to the other window and back, and unavailable OCR. Unsafe, stale and unfocused results were the exact generated stock card and the refocused result contained the masked fixture. Not a Mac, Cursor, OS hotkey or actual clipboard test.
+
+## Milestone 17: experimental microphone transport, kept disabled
+
+The source includes an opt-in, exact-device frontend and bounded PCM publisher with a fail-closed privacy signal. The stock native app hides and blocks it unless `VS_EXPERIMENTAL_MICROPHONE=1`. With `VS_TEST_PCM_MIC=1`, the isolated acceptance script used generated PCM only. It verified no media before explicit arming and selected-window state, track delivery to two Chromium viewers, privacy cut without automatic resume, and explicit stop. Native input enumeration, the OS permission prompt, actual device enforcement, capture/selection in WebKit and native panic speed are not verified. No microphone or user devices were accessed. This is not automatic speech redaction, and the video draft does not contain microphone audio.

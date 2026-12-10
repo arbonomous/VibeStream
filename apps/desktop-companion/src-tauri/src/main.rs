@@ -171,6 +171,7 @@ struct Session {
     suggestions: Arc<std::sync::Mutex<serde_json::Value>>,
     workspace: Arc<std::sync::Mutex<String>>,
     recording: Arc<std::sync::Mutex<String>>,
+    microphone: Arc<AtomicBool>,
 }
 
 impl Drop for Session {
@@ -250,10 +251,14 @@ fn start_publish(
     let reader_workspace = workspace.clone();
     let recording = Arc::new(std::sync::Mutex::new(String::from("off")));
     let reader_recording = recording.clone();
+    let microphone = Arc::new(AtomicBool::new(false));
+    let reader_microphone = microphone.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             if line == "VIDEO_READY" {
                 reader_ready.store(true, Ordering::SeqCst);
+            } else if let Some(status) = line.strip_prefix("MIC ") {
+                reader_microphone.store(status == "active", Ordering::SeqCst);
             } else if let Some(status) = line.strip_prefix("RECORDING ") {
                 if matches!(status, "active" | "finalizing" | "saved" | "failed") {
                     *reader_recording.lock().unwrap() = status.to_string();
@@ -282,6 +287,7 @@ fn start_publish(
         suggestions,
         workspace,
         recording,
+        microphone,
     });
     let guard = shield.focus_guard.lock().unwrap().clone();
     let shield = Arc::clone(shield.inner());
@@ -359,8 +365,14 @@ async fn send_telemetry(
             | "recording_stop"
             | "audio_start"
             | "audio_stop"
+            | "microphone_start"
+            | "microphone_stop"
+            | "microphone_pcm"
     ) {
         return Err("Unsupported telemetry type".into());
+    }
+    if channel.starts_with("microphone_") && !experimental_microphone_enabled() {
+        return Err("Experimental microphone is disabled".into());
     }
     let line = serde_json::json!({"channel": channel, "payload": payload}).to_string() + "\n";
     if line.len() > 12_000 {
@@ -409,6 +421,20 @@ async fn show_privacy_fixture(
     .map_err(|_| "Could not open the synthetic test window".into())
 }
 
+#[tauri::command]
+fn experimental_microphone_enabled() -> bool {
+    std::env::var("VS_EXPERIMENTAL_MICROPHONE").is_ok_and(|v| v == "1")
+}
+
+#[tauri::command]
+fn microphone_active(state: tauri::State<'_, Arc<PublishState>>) -> bool {
+    state
+        .session
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|s| s.microphone.load(Ordering::SeqCst))
+}
 #[tauri::command]
 fn recording_status(state: tauri::State<'_, Arc<PublishState>>) -> String {
     let slot = state.session.lock().unwrap();
@@ -463,6 +489,8 @@ fn main() {
             room_suggestions,
             workspace_status,
             recording_status,
+            microphone_active,
+            experimental_microphone_enabled,
             show_privacy_fixture,
             shield_status,
             set_allowlist,
