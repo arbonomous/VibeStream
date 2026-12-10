@@ -18,7 +18,6 @@ const RESTRICTED_BASENAMES: RegExp[] = [
   /^\.npmrc$/i,
   /^\.netrc$/i,
   /^\.pgpass$/i,
-  /^\.aws\/credentials$/i,
 ];
 
 const RESTRICTED_SEGMENTS = new Set(['.ssh', '.gnupg', '.aws']);
@@ -27,6 +26,6 @@ export function isRestrictedPath(path: string): boolean {
   const normalized = path.replace(/\\/g, '/');
   const segments = normalized.split('/').filter(Boolean);
   const basename = segments[segments.length - 1] ?? '';
-  if (segments.some((seg) => RESTRICTED_SEGMENTS.has(seg))) return true;
+  if (segments.some((seg) => RESTRICTED_SEGMENTS.has(seg.toLowerCase()))) return true;
   return RESTRICTED_BASENAMES.some((re) => re.test(basename));
 }

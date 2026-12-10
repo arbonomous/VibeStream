@@ -35,7 +35,10 @@
     "stream:metadata": "node scripts/stream-metadata.mjs",
     "test:microphone": "node scripts/microphone-transport-test.mjs",
     "test:publisher-ipc": "node scripts/publisher-ipc-test.mjs",
-    "test:cursor-hook": "node scripts/cursor-prompt-hook-test.mjs"
+    "test:cursor-hook": "node scripts/cursor-prompt-hook-test.mjs",
+    "test:editor-guard": "node --test tools/editor-guard/*.test.cjs",
+    "test:rust": "cargo test --locked --manifest-path scripts/focus-guard-test/Cargo.toml && cargo test --locked --manifest-path scripts/ocr-test/Cargo.toml",
+    "test:ci": "npm run build && npm test && npm run test:editor-guard && npm run test:realtime && npm run test:workspace && npm run test:snapshot && npm run test:telemetry-cli && npm run test:recording-tail && npm run test:microphone && npm run test:publisher-ipc && npm run test:cursor-hook"
   },
   "engines": {
     "node": ">=22.12.0"
