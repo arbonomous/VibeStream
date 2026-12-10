@@ -42,6 +42,8 @@ done
 # xcap 0.3's Linux accessor reads the legacy STRING form of WM_NAME.
 xprop -id "$selected" -f WM_NAME 8s -set WM_NAME 'VibeStream Selected Fixture'
 xprop -id "$other" -f WM_NAME 8s -set WM_NAME 'VibeStream Other Fixture'
+wmctrl -ia "$selected"
+sleep 0.2
 scripts/linux-capture-test/target/debug/vibestream-linux-capture-test 'VibeStream Selected Fixture' 'VibeStream Other Fixture' "$out"
 tesseract "$out" "$scratch/result" 2> "$scratch/ocr.log"
 grep -q 'SYNTHETIC FRAME ONLY' "$scratch/result.txt"

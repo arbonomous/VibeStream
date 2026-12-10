@@ -568,6 +568,7 @@ dependencies = [
  "regex",
  "serde",
  "xcap",
+ "xcb",
 ]
 
 [[package]]

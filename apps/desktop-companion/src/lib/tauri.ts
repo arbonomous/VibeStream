@@ -19,6 +19,12 @@ interface FramePayload {
 export type PublishStatus = "stopped" | "starting" | "live" | "failed";
 export const isTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const getShieldStatus = () =>
+  invoke<{
+    frozen: boolean;
+    global_panic_ready: boolean;
+    focus_guard_enabled: boolean;
+  }>("shield_status");
 export const fetchWindows = () => invoke<WindowList>("list_windows");
 export const pushAllowlist = (windows: string[]) =>
   invoke<void>("set_allowlist", { windows });
@@ -44,3 +50,6 @@ export const roomSuggestions = () => invoke<Suggestion[]>("room_suggestions");
 export const workspaceStatus = () => invoke<string>("workspace_status");
 
 export const recordingStatus = () => invoke<string>("recording_status");
+
+export const applyFocusGuard = (path: string) =>
+  invoke<void>("set_focus_guard", { path });

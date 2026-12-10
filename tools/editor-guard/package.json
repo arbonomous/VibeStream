@@ -1,0 +1,26 @@
+{
+  "name": "vibestream-focus-guard",
+  "displayName": "VibeStream Focus Guard",
+  "publisher": "vibestream-local",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "extension.cjs",
+  "activationEvents": [
+    "onCommand:vibestream.enableFocusGuard"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "vibestream.enableFocusGuard",
+        "title": "VibeStream: Enable Focus Guard"
+      },
+      {
+        "command": "vibestream.disableFocusGuard",
+        "title": "VibeStream: Disable Focus Guard"
+      }
+    ]
+  }
+}

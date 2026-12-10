@@ -30,7 +30,7 @@ npm run build:mac
 
 The build packages Node.js, the native LiveKit client, and a helper that uses Apple's on-device Vision framework. Recipients of the DMG do not need Node, Rust, a source checkout, or Homebrew OCR. The DMG is an unsigned local build; signed and notarized distribution is not set up. The room services still need to be running separately. See [HANDOFF.md](./HANDOFF.md) for checks required before claiming a working native install.
 
-For development, install Tesseract locally, then run `npm run tauri -w apps/desktop-companion -- dev`. Grant the app Screen Recording permission if macOS prompts and relaunch. Choose and allow a window, preview it, then press **Go live**. Open the same room slug in the watch page. **Panic stop** (or Command+Shift+X with the app focused) tears down publishing. Clearing panic does not restart the stream. Stop the stream before changing windows.
+For development, install Tesseract locally, then run `npm run tauri -w apps/desktop-companion -- dev`. Grant the app Screen Recording permission if macOS prompts and relaunch. Choose and allow a window, preview it, then press **Go live**. Open the same room slug in the watch page. **Panic stop** tears down publishing. The native app attempts to register Command+Shift+X (Ctrl+Shift+X outside macOS) globally and blocks going live if registration fails. This shortcut still needs on-device verification. Clearing panic does not restart the stream. Stop the stream before changing windows.
 
 ## Checks
 
@@ -65,6 +65,10 @@ Start Redis with `docker compose up -d redis`. Set `REDIS_URL=redis://127.0.0.1:
 Automatic sharing starts off on each stream. The broadcaster can enable it for one absolute local Git workspace with exact tracked file paths. The sidecar compares allowed local text files with their committed versions, masks detected secrets before sending, omits unchanged context, and rejects ignored, restricted, binary, or linked files. It previews what scope was enabled, not every future hunk. Only enable files where sharing all future changes and deletions is acceptable.
 
 An optional `vibestream-events.jsonl` file in that workspace can carry new, opt-in prompt, status and build events from a local tool. VibeStream does not read editor histories or clipboard contents and does not ship an adapter for any specific editor. Existing rows are ignored on enable. The host can also accept and copy the top co-prompt without executing it. Native clipboard write must still be checked on macOS. Run `npm run test:workspace` against generated fixtures.
+
+## Optional editor Focus Guard (unverified on Cursor)
+
+The local extension in `tools/editor-guard` is written for the VS Code APIs. It must be enabled by the broadcaster in exactly one trusted local Git workspace. Its local signal contains only a session ID, clock, focus generation and safety bit. It does not read source text, send filenames, read clipboard data or contact a server. Pair its real `focus.json` with the Broadcaster and select only the corresponding editor window. A stale or missing signal, restricted buffer, unknown path, or lost window focus causes a generated **Private window** card. This policy does not inspect every visible editor pane or terminal panel; share only a dedicated single-editor window without side-by-side editors, proprietary text, terminal output or popups. The focus policy and X11 focus lookup have isolated tests; the VS Code/Cursor extension UI and native app pairing have not been exercised on a Mac.
 
 ## Local snapshot export
 

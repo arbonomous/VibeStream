@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RedactionPreviewMonitor } from "./components/RedactionPreviewMonitor";
 import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
+import { FocusGuard } from "./components/FocusGuard";
 import { Recording } from "./components/Recording";
 import { WorkspaceSharing } from "./components/WorkspaceSharing";
 import { Suggestions } from "./components/Suggestions";
@@ -8,6 +9,7 @@ import { TelemetryPanel } from "./components/TelemetryPanel";
 import { mockScreen, processLines, DEMO_WINDOWS } from "./lib/pipeline";
 import {
   fetchWindows,
+  getShieldStatus,
   pushAllowlist,
   captureFrame,
   isTauri,
@@ -46,6 +48,8 @@ export function App() {
   const [status, setStatus] = useState<PublishStatus>("stopped");
   const [busy, setBusy] = useState(false);
   const [frozen, setFrozen] = useState(false);
+  const [globalPanicReady, setGlobalPanicReady] = useState(false);
+  const [focusGuard, setFocusGuard] = useState(false);
   const [frame, setFrame] = useState<{
     url: string;
     boxes: number;
@@ -64,11 +68,16 @@ export function App() {
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const [list, state] = await Promise.all([
+        const [list, state, shield] = await Promise.all([
           fetchWindows(),
           publishStatus(),
+          getShieldStatus(),
         ]);
         if (dead) return;
+        setGlobalPanicReady(shield.global_panic_ready);
+        setFocusGuard(shield.focus_guard_enabled);
+        setFrozen(shield.frozen);
+        if (shield.frozen) setFrame(undefined);
         setWindows(
           list.windows.map((w) => ({
             id: w.id,
@@ -187,13 +196,15 @@ export function App() {
     ? "Browser preview only. Open the macOS app to broadcast."
     : frozen
       ? "Panic stop is on. Clear it before starting a new broadcast."
-      : !roomValid
-        ? "Use lowercase letters, numbers or hyphens in the room name."
-        : !allowed
-          ? "Allow one window, then select it to preview."
-          : !preview
-            ? "Wait for a scanned preview frame before going live."
-            : "";
+      : !globalPanicReady
+        ? "Global panic shortcut is unavailable; broadcasting is blocked."
+        : !roomValid
+          ? "Use lowercase letters, numbers or hyphens in the room name."
+          : !allowed
+            ? "Allow one window, then select it to preview."
+            : !preview
+              ? "Wait for a scanned preview frame before going live."
+              : "";
 
   async function broadcast() {
     if (busy || (!active && block)) return;
@@ -287,7 +298,7 @@ export function App() {
             </button>
           )}
           <button style={{ ...button, color: styles.red }} onClick={panic}>
-            {frozen ? "Clear panic stop" : "Panic stop (⌘⇧X in app)"}
+            {frozen ? "Clear panic stop" : "Panic stop"}
           </button>
           <button
             style={{ ...button, color: active ? styles.red : styles.green }}
@@ -400,6 +411,16 @@ export function App() {
           <Suggestions live={status === "live" && !frozen} />
           <WorkspaceSharing live={status === "live" && !frozen} />
           <Recording live={status === "live" && !frozen} />
+          <FocusGuard
+            locked={active || busy}
+            enabled={focusGuard}
+            onChange={() => {
+              setFrame(undefined);
+              void getShieldStatus()
+                .then((shield) => setFocusGuard(shield.focus_guard_enabled))
+                .catch(() => {});
+            }}
+          />
         </div>
       </div>
       <p style={{ color: styles.dim, fontSize: 12, margin: 0 }}>

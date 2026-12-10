@@ -37,8 +37,12 @@ Postgres stores the approved replay fingerprint and chapter list. The browser op
 
 With Redis configured, the realtime hub stores scrubbed co-prompts, votes and acceptance separately from expiring live-state records, and uses Redis for a per-connection message rate cap. Socket restart tests verified restored suggestions, votes and host acceptance without restoring a stale broadcaster. Existing Postgres and loopback modes remain separate. This is a single-hub design; reconnect identity and cross-process voting are not implemented.
 
+## Milestone 9: local focus and panic wiring (partial verification)
+
+A local VS Code API extension supplies a short-lived focus safety bit for one explicitly enabled workspace. The Rust gate rejects stale, unknown or changed generations and emits a stock privacy card rather than opening private pixels. The X11 fixture confirmed accurate focus lookup across two real windows in addition to OCR masking; a bug in the upstream X11 focus accessor required a direct window-ID check. Source also wires a native global panic registration and blocks Go Live when registration fails. The TypeScript build, editor policy unit test and Rust guard fixture pass. Full Tauri compilation in this sandbox stops before app code at missing GLib/WebKit native development packages. Native shortcut registration, Cursor extension behavior, app pairing and macOS occlusion (`xcap` uses foreground app and stacking order there) are not verified. Do not treat the code as protection for visible side panels, terminals or two open editor panes.
+
 ## Still to build against the original specification
 
-- Continuous PostgreSQL stream lifecycle persistence, native workspace focus guard and verified native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
-- Native global panic/clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
+- Continuous PostgreSQL stream lifecycle persistence, on-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
+- On-device global panic verification, clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

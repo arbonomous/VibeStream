@@ -34,6 +34,24 @@ fn main() {
         );
         std::thread::sleep(Duration::from_millis(100));
     };
+    assert!(
+        capture::window_is_focused(&selected),
+        "selected window should initially be focused"
+    );
+    let windows = capture::enumerate_native();
+    let other = windows
+        .iter()
+        .find(|w| w.title.starts_with(&args[1]))
+        .unwrap();
+    assert!(
+        !capture::window_is_focused(&other.id),
+        "unselected window must not look focused"
+    );
+    let card = capture::privacy_card(&selected).unwrap();
+    let card_pixels = base64::engine::general_purpose::STANDARD
+        .decode(card.png_base64)
+        .unwrap();
+    assert_eq!(image::load_from_memory(&card_pixels).unwrap().width(), 640);
     let frame = capture::capture_window_png(&selected)
         .expect("only the selected fixture window should be scanned");
     assert!(frame.redacted && frame.boxes >= 1);

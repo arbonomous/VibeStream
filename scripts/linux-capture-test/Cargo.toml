@@ -10,3 +10,6 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 xcap = { version = "0.3", features = ["vendored"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+xcb = "1.7"

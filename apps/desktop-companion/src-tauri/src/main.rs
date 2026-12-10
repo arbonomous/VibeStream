@@ -1,4 +1,5 @@
 mod capture;
+mod focus_guard;
 mod ocr;
 mod redact;
 
@@ -10,16 +11,22 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 struct ShieldState {
     frozen: AtomicBool,
     allowlist: std::sync::Mutex<Vec<String>>,
+    global_panic_ready: AtomicBool,
+    focus_guard: std::sync::Mutex<Option<focus_guard::FocusGuard>>,
 }
 
 #[derive(Serialize)]
 struct ShieldStatus {
     frozen: bool,
     allowlist: Vec<String>,
+    global_panic_ready: bool,
+    focus_guard_enabled: bool,
 }
 
 #[derive(Serialize)]
@@ -52,6 +59,8 @@ fn shield_status(state: tauri::State<'_, Arc<ShieldState>>) -> ShieldStatus {
     ShieldStatus {
         frozen: state.frozen.load(Ordering::SeqCst),
         allowlist: state.allowlist.lock().unwrap().clone(),
+        global_panic_ready: state.global_panic_ready.load(Ordering::SeqCst),
+        focus_guard_enabled: state.focus_guard.lock().unwrap().is_some(),
     }
 }
 
@@ -71,6 +80,28 @@ fn set_allowlist(
     *shield.allowlist.lock().unwrap() = windows;
 }
 
+#[tauri::command]
+fn set_focus_guard(
+    shield: tauri::State<'_, Arc<ShieldState>>,
+    state: tauri::State<'_, Arc<PublishState>>,
+    path: String,
+) -> Result<(), String> {
+    let session = state.session.lock().unwrap();
+    if session.is_some() {
+        return Err("Stop the broadcast before changing Focus Guard".into());
+    }
+    let guard = if path.is_empty() {
+        None
+    } else {
+        Some(
+            focus_guard::FocusGuard::new(&path)
+                .ok_or("Start the editor Focus Guard and choose its live local focus.json")?,
+        )
+    };
+    *shield.focus_guard.lock().unwrap() = guard;
+    Ok(())
+}
+
 /// Capture one frame of an allowlisted window for the preview monitor.
 /// Refuses when the stream is frozen (panic) or the window is not allowlisted.
 #[tauri::command]
@@ -87,7 +118,8 @@ async fn capture_frame(
         if !allowed() {
             return Err("Allow this window and clear panic before capturing".into());
         }
-        let frame = capture::capture_window_png(&window_id)?;
+        let guard = shield.focus_guard.lock().unwrap().clone();
+        let frame = guarded_capture(&window_id, guard.as_ref())?;
         if !allowed() {
             return Err("Preview stopped before its scan finished".into());
         }
@@ -95,6 +127,33 @@ async fn capture_frame(
     })
     .await
     .map_err(|e| format!("Capture worker: {e}"))?
+}
+
+fn guarded_capture(
+    id: &str,
+    guard: Option<&focus_guard::FocusGuard>,
+) -> Result<capture::FramePayload, String> {
+    if let Some(guard) = guard {
+        let Some(before) = guard.current() else {
+            return capture::privacy_card(id);
+        };
+        if !capture::window_is_focused(id) {
+            return capture::privacy_card(id);
+        }
+        let frame = capture::capture_window_png(id)?;
+        if guard.current() != Some(before) || !capture::window_is_focused(id) {
+            return capture::privacy_card(id);
+        }
+        return Ok(frame);
+    }
+    if !capture::window_is_focused(id) {
+        return capture::privacy_card(id);
+    }
+    let frame = capture::capture_window_png(id)?;
+    if !capture::window_is_focused(id) {
+        return capture::privacy_card(id);
+    }
+    Ok(frame)
 }
 
 /// Panic stops the publisher immediately. Clearing panic never starts it again.
@@ -167,6 +226,9 @@ fn start_publish(
         return Err("Invalid room slug".into());
     }
     let mut slot = state.session.lock().unwrap();
+    if !shield.global_panic_ready.load(Ordering::SeqCst) {
+        return Err("The operating system did not register the global panic shortcut. Live video is blocked.".into());
+    }
     if shield.frozen.load(Ordering::SeqCst)
         || !shield.allowlist.lock().unwrap().contains(&window_id)
     {
@@ -246,6 +308,7 @@ fn start_publish(
         workspace,
         recording,
     });
+    let guard = shield.focus_guard.lock().unwrap().clone();
     let shield = Arc::clone(shield.inner());
     std::thread::spawn(move || {
         let allowed = || {
@@ -255,7 +318,7 @@ fn start_publish(
         };
         let mut failures = 0;
         while allowed() {
-            if let Ok(frame) = capture::capture_window_png(&window_id) {
+            if let Ok(frame) = guarded_capture(&window_id, guard.as_ref()) {
                 failures = 0;
                 if frame.redacted && allowed() {
                     let line = serde_json::json!({"png": frame.png_base64}).to_string() + "\n";
@@ -375,6 +438,8 @@ fn stop_publish(state: tauri::State<'_, Arc<PublishState>>) {
 fn main() {
     let shield = Arc::new(ShieldState {
         frozen: AtomicBool::new(false),
+        global_panic_ready: AtomicBool::new(false),
+        focus_guard: std::sync::Mutex::new(None),
         allowlist: std::sync::Mutex::new(Vec::new()),
     });
 
@@ -398,10 +463,37 @@ fn main() {
             shield_status,
             set_allowlist,
             set_panic,
+            set_focus_guard,
             scan_text,
             check_path,
         ])
         .setup(|app| {
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            {
+                #[cfg(target_os = "macos")]
+                let hotkey = "super+shift+x";
+                #[cfg(not(target_os = "macos"))]
+                let hotkey = "ctrl+shift+x";
+                // Register exactly one key combination. No global keystroke log or clipboard access.
+                let plugin = tauri_plugin_global_shortcut::Builder::new()
+                    .with_handler(|app, _, event| {
+                        if event.state == ShortcutState::Pressed {
+                            let shield = app.state::<Arc<ShieldState>>();
+                            shield.frozen.store(true, Ordering::SeqCst);
+                            let publish = app.state::<Arc<PublishState>>();
+                            stop_publish_inner(&publish);
+                        }
+                    })
+                    .build();
+                if app.handle().plugin(plugin).is_ok()
+                    && app.global_shortcut().register(hotkey).is_ok()
+                {
+                    app.state::<Arc<ShieldState>>()
+                        .global_panic_ready
+                        .store(true, Ordering::SeqCst);
+                }
+            }
+
             #[cfg(target_os = "macos")]
             if let Ok(dir) = app.path().resource_dir() {
                 let helper = dir.join("runtime/vision-ocr");
