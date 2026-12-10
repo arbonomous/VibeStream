@@ -28,6 +28,7 @@ try {
     "apps/web",
     "apps/realtime",
     "packages/redaction-core",
+    "packages/rooms",
   ]) {
     mkdirSync(join(stage, workspace), { recursive: true });
     copyFileSync(
@@ -58,10 +59,23 @@ try {
     join(tauri, "publish-helper.mjs"),
     join(runtime, "publish-helper.mjs"),
   );
+  copyFileSync(
+    join(tauri, "workspace-sidecar.mjs"),
+    join(runtime, "workspace-sidecar.mjs"),
+  );
   const modules = join(stage, "node_modules");
   cpSync(modules, join(runtime, "node_modules"), {
     recursive: true,
     filter: (path) => !["@vibestream", ".bin"].includes(path.split("/").at(-1)),
+  });
+  const core = join(runtime, "node_modules/@vibestream/redaction-core");
+  mkdirSync(core, { recursive: true });
+  copyFileSync(
+    join(root, "packages/redaction-core/package.json"),
+    join(core, "package.json"),
+  );
+  cpSync(join(root, "packages/redaction-core/dist"), join(core, "dist"), {
+    recursive: true,
   });
   execFileSync(
     join(runtime, "node"),

@@ -49,3 +49,15 @@ CHROME_BIN=/path/to/chrome npm run test:watch
 ```
 
 The Rust command uses Tesseract to verify the shared masking code with synthetic pixels. The watch test shows those masked pixels through LiveKit and checks the room, but neither test exercises native screen capture or Apple's Vision engine. On Linux, `scripts/linux-capture-test/run.sh` additionally checks the shared capture path with two synthetic windows on an isolated X11 desktop. The Mac-only `scripts/verify-mac-dmg.sh path/to/VibeStream.dmg` checks a mounted bundle and synthetic Vision recognition. Native privacy verification still needs the packaged app and a clean synthetic Cursor project.
+
+## Optional restricted room and persistent chat
+
+Set the same `DATABASE_URL` separately for the web and realtime processes and apply `apps/web/drizzle/0001_rooms.sql` to a dedicated database. A new Compose database applies it automatically. When the database is configured, only registered rooms are joinable. From a private server terminal, `npm run room:admin -- private <room-slug>` creates a room or rotates its high-entropy access code. `open` instead allows anyone who can reach that room to join. The code belongs in the watch page's form, not in a URL, log or committed config. Never display the code or administration terminal in a shared window.
+
+Video and realtime both check room access. Reloading the page requires re-entering the code. Changing a code blocks new joins, but doesn't disconnect existing viewers or invalidate issued video tokens. For immediate containment, stop broadcasting and use a new room slug with a new code. This local feature is not account-based authentication or a public deployment. PostgreSQL keeps up to 1,000 scrubbed chat messages per room; a new viewer receives the most recent 75. The server operator can remove history with `room:admin -- clear-chat <room-slug>`; restart realtime to clear any active in-memory snapshots. Keep storage private and use a disposable database for `VS_SYNTHETIC_TEST_DB=1 npm run test:room-access`.
+
+## Opt-in workspace sidecar and co-prompts
+
+Automatic sharing starts off on each stream. The broadcaster can enable it for one absolute local Git workspace with exact tracked file paths. The sidecar compares allowed local text files with their committed versions, masks detected secrets before sending, omits unchanged context, and rejects ignored, restricted, binary, or linked files. It previews what scope was enabled, not every future hunk. Only enable files where sharing all future changes and deletions is acceptable.
+
+An optional `vibestream-events.jsonl` file in that workspace can carry new, opt-in prompt, status and build events from a local tool. VibeStream does not read editor histories or clipboard contents and does not ship an adapter for any specific editor. Existing rows are ignored on enable. The host can also accept and copy the top co-prompt without executing it. Native clipboard write must still be checked on macOS. Run `npm run test:workspace` against generated fixtures.

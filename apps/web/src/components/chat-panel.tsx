@@ -102,7 +102,7 @@ export function ChatPanel({
                 className="flex items-start gap-2 rounded-md border border-edge bg-base p-2"
               >
                 <button
-                  disabled={!connected || c.votedByMe}
+                  disabled={!connected || c.votedByMe || c.accepted}
                   aria-label={`Upvote ${c.text}`}
                   onClick={() => onVote(c.id)}
                   className="flex flex-col items-center rounded border border-edge px-1.5 py-0.5 text-xs text-warn hover:border-warn"
@@ -115,7 +115,8 @@ export function ChatPanel({
                     {c.text}
                   </p>
                   <p className="text-[10px] text-zinc-500">
-                    {i === 0 ? "winning · " : ""}by {c.author}
+                    {c.accepted ? "accepted · " : i === 0 ? "winning · " : ""}by{" "}
+                    {c.author}
                   </p>
                 </div>
               </li>

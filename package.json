@@ -8,17 +8,20 @@
     "packages/*"
   ],
   "scripts": {
-    "build": "npm run build --workspaces --if-present",
+    "build": "npm run build -w packages/redaction-core -w packages/rooms && npm run build -w apps/desktop-companion -w apps/realtime -w apps/web",
     "test": "npm run test --workspaces --if-present",
     "dev:web": "VS_LOCAL_DEV=1 npm run dev --workspace apps/web -- --hostname 127.0.0.1",
     "dev:realtime": "npm run dev --workspace apps/realtime",
     "dev:desktop": "npm run dev --workspace apps/desktop-companion",
     "compose:up": "docker compose up -d",
     "compose:down": "docker compose down",
-    "postinstall": "npm run build --workspace packages/redaction-core",
+    "postinstall": "npm run build -w packages/redaction-core -w packages/rooms",
     "test:realtime": "npm run build -w apps/realtime && node apps/realtime/scripts/e2e.mjs",
     "build:mac": "bash scripts/build-mac-dmg.sh",
-    "test:watch": "node scripts/watch-e2e.cjs"
+    "test:watch": "node scripts/watch-e2e.cjs",
+    "room:admin": "node scripts/room-admin.mjs",
+    "test:room-access": "npm run build -w packages/rooms -w apps/realtime && node scripts/room-access-test.mjs",
+    "test:workspace": "node scripts/workspace-sidecar-test.mjs"
   },
   "engines": {
     "node": ">=22"

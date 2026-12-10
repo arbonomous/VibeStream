@@ -3,6 +3,7 @@
 import { PNG } from "pngjs";
 import { createInterface } from "node:readline";
 import WebSocket from "ws";
+import { makeWorkspaceSidecar } from "./workspace-sidecar.mjs";
 
 const slug = process.env.VS_SLUG || "frostridge-live";
 const api = (process.env.VS_WEB_API || "http://localhost:3000").replace(
@@ -39,19 +40,61 @@ async function start() {
   let source;
   let width;
   let height;
+  let stopSidecar;
+  let generation = 0;
+  let sidecarStarting = false;
+  function forward(channel, payload) {
+    if (
+      ingestReady &&
+      socket.readyState === WebSocket.OPEN &&
+      socket.bufferedAmount < 65536
+    )
+      socket.send(JSON.stringify({ channel, payload }));
+  }
   for await (const line of createInterface({ input: process.stdin })) {
     const msg = JSON.parse(line);
     if (msg.stop) throw new Error("Capture stopped");
     if (!msg.png) {
-      if (
+      if (msg.channel === "workspace_stop") {
+        generation++;
+        stopSidecar?.();
+        stopSidecar = undefined;
+        sidecarStarting = false;
+        console.log("SIDECAR off");
+      } else if (
+        msg.channel === "workspace_start" &&
         ingestReady &&
-        socket.readyState === WebSocket.OPEN &&
-        socket.bufferedAmount < 65536
+        !stopSidecar &&
+        !sidecarStarting
       ) {
-        socket.send(
-          JSON.stringify({ channel: msg.channel, payload: msg.payload }),
-        );
-      }
+        const current = ++generation;
+        sidecarStarting = true;
+        console.log("SIDECAR starting");
+        void makeWorkspaceSidecar(
+          msg.payload?.root,
+          msg.payload?.paths,
+          msg.payload?.events ? "vibestream-events.jsonl" : null,
+          (channel, payload) => {
+            if (generation === current) forward(channel, payload);
+          },
+        )
+          .then((stop) => {
+            if (current !== generation) {
+              stop();
+              return;
+            }
+            stopSidecar = stop;
+            sidecarStarting = false;
+            console.log("SIDECAR active");
+          })
+          .catch(() => {
+            if (current === generation) {
+              sidecarStarting = false;
+              console.log("SIDECAR rejected");
+            }
+          });
+      } else if (!["workspace_start", "workspace_stop"].includes(msg.channel))
+        forward(msg.channel, msg.payload);
       continue;
     }
     const png = PNG.sync.read(Buffer.from(msg.png, "base64"));
@@ -70,6 +113,21 @@ async function start() {
       socket = new WebSocket(`${realtime}/ingest/${slug}`, {
         headers: { authorization: `Bearer ${ingest}` },
         handshakeTimeout: 5000,
+      });
+      socket.on("message", (raw) => {
+        try {
+          const message = JSON.parse(String(raw));
+          if (
+            message.channel === "suggestions" &&
+            Array.isArray(message.entries)
+          ) {
+            console.log(
+              `SUGGESTIONS ${JSON.stringify(message.entries.slice(0, 30))}`,
+            );
+          }
+        } catch {
+          /* Never use malformed room messages. */
+        }
       });
       await new Promise((resolve, reject) => {
         const timeout = setTimeout(
@@ -100,6 +158,8 @@ async function start() {
       console.log("VIDEO_READY");
     }
   }
+  generation++;
+  stopSidecar?.();
   socket?.close();
   await room.disconnect();
 }

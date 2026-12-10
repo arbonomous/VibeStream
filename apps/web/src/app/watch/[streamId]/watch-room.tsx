@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { LivePlayer } from "@/components/live-player";
 import { TelemetryDrawer } from "@/components/telemetry-drawer";
@@ -18,11 +19,81 @@ import type { StreamSummary } from "@/lib/types";
 export function WatchRoom({
   stream,
   demoMode,
+  gated,
 }: {
   stream: StreamSummary;
   demoMode: boolean;
+  gated: boolean;
 }) {
-  const { room, connected, send } = useRealtime(stream.slug, demoMode);
+  const [code, setCode] = useState<string>();
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState("");
+  const [checking, setChecking] = useState(false);
+  const locked = gated && code === undefined && !demoMode;
+  const { room, connected, notice, send } = useRealtime(
+    stream.slug,
+    demoMode || locked,
+    code,
+  );
+  if (locked)
+    return (
+      <main className="mx-auto max-w-lg px-4 py-16">
+        <Link href="/" className="text-sm text-zinc-400">
+          ← Directory
+        </Link>
+        <form
+          className="mt-4 grid gap-4 rounded-lg border border-edge bg-surface p-6"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const entered = draft.trim();
+            setChecking(true);
+            setError("");
+            try {
+              const response = await fetch("/api/token", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ room: stream.slug, code: entered }),
+              });
+              if (!response.ok) throw new Error();
+              setDraft("");
+              setCode(entered);
+            } catch {
+              setError(
+                "The room did not open. Check the room and its access code.",
+              );
+            } finally {
+              setChecking(false);
+            }
+          }}
+        >
+          <h1 className="text-xl font-semibold">Join {stream.title}</h1>
+          <p className="text-sm text-zinc-400">
+            Enter the access code from the host, or leave it blank for an open
+            room.
+          </p>
+          <input
+            className="rounded border border-edge bg-base p-2 text-sm"
+            aria-label="Room access code"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            type="password"
+            autoComplete="off"
+            maxLength={64}
+          />
+          <button
+            className="rounded bg-shield p-2 text-sm font-semibold text-black"
+            disabled={checking}
+          >
+            {checking ? "Checking…" : "Join room"}
+          </button>
+          {error && (
+            <p role="alert" className="text-sm text-red-300">
+              {error}
+            </p>
+          )}
+        </form>
+      </main>
+    );
   return (
     <main className="mx-auto flex max-w-[1500px] flex-col gap-4 px-4 py-4">
       <header className="flex items-center gap-3">
@@ -36,6 +107,11 @@ export function WatchRoom({
         <h1 className="text-lg font-semibold">{stream.title}</h1>
         {demoMode && <Badge tone="neutral">sample room</Badge>}
       </header>
+      {notice && (
+        <p role="alert" className="text-sm text-red-300">
+          {notice}
+        </p>
+      )}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="flex min-w-0 flex-col gap-4">
           {demoMode ? (
@@ -43,7 +119,7 @@ export function WatchRoom({
               Sample room · no live video
             </div>
           ) : (
-            <LivePlayer key={stream.slug} slug={stream.slug} />
+            <LivePlayer key={stream.slug} slug={stream.slug} code={code} />
           )}
           <ChaptersBar
             chapters={demoMode ? DEMO_CHAPTERS : room.chapters}

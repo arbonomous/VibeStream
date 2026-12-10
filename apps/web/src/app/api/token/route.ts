@@ -1,5 +1,6 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
+import { canJoin } from "@vibestream/rooms";
 import { AccessToken, TrackSource } from "livekit-server-sdk";
 
 const headers = { "cache-control": "no-store" };
@@ -21,9 +22,9 @@ export async function POST(req: NextRequest) {
   ) {
     return error("Video server is not configured", 503);
   }
-  let room, role;
+  let room, role, code;
   try {
-    ({ room, role } = await req.json());
+    ({ room, role, code } = await req.json());
   } catch {
     return error("Invalid request", 400);
   }
@@ -39,6 +40,12 @@ export async function POST(req: NextRequest) {
     const token = Buffer.from(req.headers.get("x-publisher-token") ?? "");
     if (expected.length !== token.length || !timingSafeEqual(expected, token))
       return error("Publisher not authorized", 401);
+  }
+  try {
+    if (!(await canJoin(room, code, local, publishing)))
+      return error("Room access required", 403);
+  } catch {
+    return error("Room access temporarily unavailable", 503);
   }
   const access = new AccessToken(
     key ?? "devkey",

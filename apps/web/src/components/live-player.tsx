@@ -5,7 +5,7 @@ import { LiveKitRoom, useTracks, VideoTrack } from "@livekit/components-react";
 import { Track } from "livekit-client";
 import "@livekit/components-styles";
 
-export function LivePlayer({ slug }: { slug: string }) {
+export function LivePlayer({ slug, code }: { slug: string; code?: string }) {
   const [token, setToken] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -17,7 +17,7 @@ export function LivePlayer({ slug }: { slug: string }) {
       method: "POST",
       signal: controller.signal,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ room: slug }),
+      body: JSON.stringify({ room: slug, code }),
     })
       .then(async (response) => {
         if (!response.ok) throw new Error("token unavailable");
@@ -28,7 +28,7 @@ export function LivePlayer({ slug }: { slug: string }) {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [slug, attempt]);
+  }, [slug, code, attempt]);
   return (
     <div className="aspect-video w-full overflow-hidden rounded-lg border border-edge bg-black">
       {failed ? (

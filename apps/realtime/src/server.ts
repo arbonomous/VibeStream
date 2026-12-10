@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
+import { canJoin, chatHistory, storeChat } from "@vibestream/rooms";
 import { scrubText } from "@vibestream/redaction-core";
 
 const MAX_ROOMS = 200;
@@ -18,6 +19,7 @@ type Suggestion = {
   text: string;
   author: string;
   voters: Set<string>;
+  accepted?: boolean;
 };
 type Prompt = { id: string; at: string; model: string; text: string };
 type Diff = {
@@ -45,6 +47,7 @@ type Room = {
   diffs: Diff[];
   chapters: Chapter[];
   status: Status | null;
+  pending: Promise<void>;
 };
 const rooms = new Map<string, Room>();
 const port = Number(process.env.PORT ?? 8787);
@@ -95,6 +98,14 @@ function send(ws: WebSocket, value: unknown) {
 }
 function snapshot(room: Room) {
   room.touched = Date.now();
+  if (room.broadcaster)
+    send(room.broadcaster, {
+      channel: "suggestions",
+      entries: room.coPrompts.map(({ voters, ...item }) => ({
+        ...item,
+        votes: voters.size,
+      })),
+    });
   for (const [ws, user] of room.viewers)
     send(ws, {
       channel: "snapshot",
@@ -112,7 +123,67 @@ function snapshot(room: Room) {
     });
 }
 
-wss.on("connection", (ws, req) => {
+function authenticateViewer(ws: WebSocket, slug: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      ws.off("close", closed);
+      resolve(ok);
+    };
+    const closed = () => finish(false);
+    const timer = setTimeout(() => finish(false), 4000);
+    ws.once("close", closed);
+    ws.once("message", async (raw, binary) => {
+      if (binary) {
+        finish(false);
+        return;
+      }
+      try {
+        const data = JSON.parse(String(raw));
+        finish(
+          data?.channel === "authorize" &&
+            (await canJoin(slug, data.code, false)),
+        );
+      } catch {
+        finish(false);
+      }
+    });
+  });
+}
+
+const roomLoads = new Map<string, Promise<Room>>();
+async function findRoom(slug: string) {
+  const found = rooms.get(slug);
+  if (found) return found;
+  const starting = roomLoads.get(slug);
+  if (starting) return starting;
+  if (rooms.size + roomLoads.size >= MAX_ROOMS) return null;
+  const load = (async () => {
+    const room: Room = {
+      viewers: new Map(),
+      broadcaster: null,
+      started: null,
+      touched: Date.now(),
+      chat: await chatHistory(slug),
+      coPrompts: [],
+      prompts: [],
+      diffs: [],
+      chapters: [],
+      status: null,
+      pending: Promise.resolve(),
+    };
+    rooms.set(slug, room);
+    return room;
+  })();
+  roomLoads.set(slug, load);
+  try {
+    return await load;
+  } finally {
+    roomLoads.delete(slug);
+  }
+}
+
+wss.on("connection", async (ws, req) => {
   ws.on("error", () => {
     /* close handler removes the connection */
   });
@@ -136,29 +207,24 @@ wss.on("connection", (ws, req) => {
     ws.close(4403, "origin not allowed");
     return;
   }
-  let room = rooms.get(slug);
-  if (!room) {
-    if (rooms.size >= MAX_ROOMS) {
-      ws.close(4429, "room limit");
+  if (process.env.DATABASE_URL) {
+    const allowed = ingest
+      ? await canJoin(slug, undefined, false, true).catch(() => false)
+      : await authenticateViewer(ws, slug);
+    if (!allowed) {
+      ws.close(4401, "room access required");
       return;
     }
-    rooms.set(
-      slug,
-      (room = {
-        viewers: new Map(),
-        broadcaster: null,
-        started: null,
-        touched: Date.now(),
-        chat: [],
-        coPrompts: [],
-        prompts: [],
-        diffs: [],
-        chapters: [],
-        status: null,
-      }),
-    );
+  } else if (host !== "127.0.0.1") {
+    ws.close(4401, "room access unavailable");
+    return;
   }
-  const active = room;
+  const active = await findRoom(slug).catch(() => null);
+  if (ws.readyState !== WebSocket.OPEN) return;
+  if (!active) {
+    ws.close(1013, "room temporarily unavailable");
+    return;
+  }
   const user = `viewer-${randomUUID().slice(0, 8)}`;
   if (ingest) {
     if (active.broadcaster) {
@@ -200,72 +266,101 @@ wss.on("connection", (ws, req) => {
       return;
     }
     if (!msg || typeof msg !== "object") return;
-    const id = randomUUID();
-    const at = new Date(now).toISOString();
-    if (ingest) {
-      const payload = msg.payload;
-      const mark = (kind: Chapter["kind"], label: string) =>
-        append(
-          active.chapters,
-          {
-            id,
-            kind,
-            label,
-            offsetSeconds: Math.max(
-              0,
-              Math.floor((now - (active.started ?? now)) / 1000),
-            ),
-          },
-          50,
-        );
-      if (msg.channel === "prompt" && clean(payload?.text, 1600)) {
-        const text = clean(payload.text, 1600);
-        append(
-          active.prompts,
-          { id, at, text, model: clean(payload.model, 40) || "Shared prompt" },
-          50,
-        );
-        mark("prompt_submitted", `Prompt: ${text.slice(0, 72)}`);
-      } else if (msg.channel === "diff" && clean(payload?.patch, 2500)) {
-        const patch = clean(payload.patch, 2500);
-        const lines = patch.split("\n");
-        append(
-          active.diffs,
-          {
-            id,
-            at,
-            patch,
-            file: clean(payload.file, 120) || "Shared diff",
-            added: lines.filter((line) => /^\+(?!\+\+)/.test(line)).length,
-            removed: lines.filter((line) => /^-(?!--)/.test(line)).length,
-          },
-          30,
-        );
-      } else if (msg.channel === "status" && STATUSES.includes(payload)) {
-        active.status = payload;
-      } else if (msg.channel === "build_succeeded") {
-        mark("build_succeeded", clean(payload?.label, 90) || "Build passed");
-      } else return;
-    } else if (msg.channel === "chat" && clean(msg.text, 500)) {
-      append(active.chat, { id, user, text: clean(msg.text, 500), at }, 75);
-    } else if (msg.channel === "coprompt" && clean(msg.text, 280)) {
-      append(
-        active.coPrompts,
-        {
-          id,
-          text: clean(msg.text, 280),
-          author: user,
-          voters: new Set([user]),
-        },
-        30,
+    active.pending = active.pending
+      .then(async () => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        const id = randomUUID();
+        const at = new Date(now).toISOString();
+        if (ingest) {
+          const payload = msg.payload;
+          const mark = (kind: Chapter["kind"], label: string) =>
+            append(
+              active.chapters,
+              {
+                id,
+                kind,
+                label,
+                offsetSeconds: Math.max(
+                  0,
+                  Math.floor((now - (active.started ?? now)) / 1000),
+                ),
+              },
+              50,
+            );
+          if (
+            msg.channel === "accept_coprompt" &&
+            typeof payload?.id === "string"
+          ) {
+            const suggestion = active.coPrompts.find(
+              (entry) => entry.id === payload.id,
+            );
+            if (!suggestion || suggestion.accepted) return;
+            suggestion.accepted = true;
+          } else if (msg.channel === "prompt" && clean(payload?.text, 1600)) {
+            const text = clean(payload.text, 1600);
+            append(
+              active.prompts,
+              {
+                id,
+                at,
+                text,
+                model: clean(payload.model, 40) || "Shared prompt",
+              },
+              50,
+            );
+            mark("prompt_submitted", `Prompt: ${text.slice(0, 72)}`);
+          } else if (msg.channel === "diff" && clean(payload?.patch, 2500)) {
+            const patch = clean(payload.patch, 2500);
+            const lines = patch.split("\n");
+            append(
+              active.diffs,
+              {
+                id,
+                at,
+                patch,
+                file: clean(payload.file, 120) || "Shared diff",
+                added: lines.filter((line) => /^\+(?!\+\+)/.test(line)).length,
+                removed: lines.filter((line) => /^-(?!--)/.test(line)).length,
+              },
+              30,
+            );
+          } else if (msg.channel === "status" && STATUSES.includes(payload)) {
+            active.status = payload;
+          } else if (msg.channel === "build_succeeded") {
+            mark(
+              "build_succeeded",
+              clean(payload?.label, 90) || "Build passed",
+            );
+          } else return;
+        } else if (msg.channel === "chat" && clean(msg.text, 500)) {
+          const chat = { id, user, text: clean(msg.text, 500), at };
+          await storeChat(slug, chat);
+          append(active.chat, chat, 75);
+        } else if (msg.channel === "coprompt" && clean(msg.text, 280)) {
+          append(
+            active.coPrompts,
+            {
+              id,
+              text: clean(msg.text, 280),
+              author: user,
+              voters: new Set([user]),
+            },
+            30,
+          );
+        } else if (msg.channel === "vote" && typeof msg.id === "string") {
+          const target = active.coPrompts.find((p) => p.id === msg.id);
+          if (!target || target.voters.has(user) || target.voters.size >= 1000)
+            return;
+          target.voters.add(user);
+        } else return;
+        snapshot(active);
+      })
+      .catch(() =>
+        send(ws, {
+          channel: "error",
+          text: "Message could not be saved. Try again shortly.",
+        }),
       );
-    } else if (msg.channel === "vote" && typeof msg.id === "string") {
-      const target = active.coPrompts.find((p) => p.id === msg.id);
-      if (!target || target.voters.has(user) || target.voters.size >= 1000)
-        return;
-      target.voters.add(user);
-    } else return;
-    snapshot(active);
   });
   ws.on("close", () => {
     if (ingest) {

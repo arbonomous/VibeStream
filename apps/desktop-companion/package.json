@@ -13,6 +13,7 @@
     "@livekit/rtc-node": "^0.13.0",
     "@tauri-apps/api": "^2.1.1",
     "@vibestream/redaction-core": "*",
+    "diff": "^8.0.4",
     "livekit-client": "^2.26.3",
     "pngjs": "^7.0.0",
     "react": "^19.0.0",

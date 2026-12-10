@@ -17,6 +17,12 @@
 4. Repeat with OCR unavailable in a controlled test build; no frames may transmit. Repeat with the realtime service off; the app must not claim it is broadcasting successfully.
 5. Record each case and its screen/font/zone limitations. Do not describe any fixture pass as proof that all secrets will be recognized.
 
-## Scope
+## Milestone 2: workspace and room
 
-This is a self-hosted, single-node local build. Anonymous chat and votes use per-connection identity and capped in-memory state. Private room access, persistent chat, replay/VOD, unattended editor capture, public hosting, signed/notarized distribution, and paid services are not enabled. For video performance or reliability work, inspect both the browser viewer and the hardware broadcaster, not only the local preview.
+Private room access was tested in two browsers and at the video token endpoint. The realtime integration tested Postgres chat history after a service restart and host-only suggestion acceptance. The opt-in workspace sidecar was tested against a throwaway Git repo and event feed; ignored, unselected, linked and restricted files were not sent, an external Git filter was not executed, and departures from scope failed closed. The browser web build and server tests can be resumed without any real workspace or Mac data.
+
+## Still to build against the original specification
+
+- VOD recording/playback with durable seekable chapters, an enforced safe snapshot export flow, and a native workspace focus guard.
+- Native global panic/clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter, and persisted stream metadata/Redis live-state work. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
+- macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

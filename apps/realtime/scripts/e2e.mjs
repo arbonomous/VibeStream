@@ -96,6 +96,22 @@ try {
     );
   });
   assert.equal(state.coPrompts[0].votedByMe, true);
+  b.send("accept_coprompt", { payload: { id: suggestion.id } });
+  await until(() =>
+    ingest.got.some(
+      (event) =>
+        event.channel === "suggestions" &&
+        event.entries.some(
+          (item) => item.id === suggestion.id && item.votes === 2,
+        ),
+    ),
+  );
+  assert.ok(!b.last().coPrompts[0].accepted);
+  ingest.send("accept_coprompt", { payload: { id: suggestion.id } });
+  await until(
+    () => a.last()?.coPrompts[0]?.accepted && b.last()?.coPrompts[0]?.accepted,
+  );
+
   assert.equal(state.diffs[0].added, 1);
   assert.deepEqual(
     state.chapters.map((x) => x.kind),

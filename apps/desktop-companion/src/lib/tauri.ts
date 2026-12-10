@@ -32,3 +32,13 @@ export const setPanic = (frozen: boolean) =>
   invoke<void>("set_panic", { frozen });
 export const sendTelemetry = (channel: string, payload: unknown) =>
   invoke<void>("send_telemetry", { channel, payload });
+
+export type Suggestion = {
+  id: string;
+  text: string;
+  votes: number;
+  accepted?: boolean;
+};
+export const roomSuggestions = () => invoke<Suggestion[]>("room_suggestions");
+
+export const workspaceStatus = () => invoke<string>("workspace_status");

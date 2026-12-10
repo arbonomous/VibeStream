@@ -39,6 +39,7 @@ export interface CoPrompt {
   author: string;
   votes: number;
   votedByMe?: boolean;
+  accepted?: boolean;
 }
 
 export type AgentStatus =

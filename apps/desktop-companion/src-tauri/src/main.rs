@@ -134,6 +134,8 @@ struct Session {
     window_id: String,
     input: Arc<std::sync::Mutex<std::process::ChildStdin>>,
     ready: Arc<AtomicBool>,
+    suggestions: Arc<std::sync::Mutex<serde_json::Value>>,
+    workspace: Arc<std::sync::Mutex<String>>,
 }
 
 impl Drop for Session {
@@ -204,10 +206,24 @@ fn start_publish(
     let output = child.stdout.take().ok_or("Video helper output missing")?;
     let ready = Arc::new(AtomicBool::new(false));
     let reader_ready = ready.clone();
+    let suggestions = Arc::new(std::sync::Mutex::new(serde_json::json!([])));
+    let reader_suggestions = suggestions.clone();
+    let workspace = Arc::new(std::sync::Mutex::new(String::from("off")));
+    let reader_workspace = workspace.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             if line == "VIDEO_READY" {
                 reader_ready.store(true, Ordering::SeqCst);
+            } else if let Some(status) = line.strip_prefix("SIDECAR ") {
+                if matches!(status, "active" | "off" | "rejected" | "starting") {
+                    *reader_workspace.lock().unwrap() = status.to_string();
+                }
+            } else if let Some(data) = line.strip_prefix("SUGGESTIONS ") {
+                if let Ok(value) = serde_json::from_str::<serde_json::Value>(data) {
+                    if value.is_array() {
+                        *reader_suggestions.lock().unwrap() = value;
+                    }
+                }
             }
         }
         reader_ready.store(false, Ordering::SeqCst);
@@ -219,6 +235,8 @@ fn start_publish(
         window_id: window_id.clone(),
         input: input.clone(),
         ready,
+        suggestions,
+        workspace,
     });
     let shield = Arc::clone(shield.inner());
     std::thread::spawn(move || {
@@ -284,7 +302,13 @@ async fn send_telemetry(
 ) -> Result<(), String> {
     if !matches!(
         channel.as_str(),
-        "prompt" | "status" | "diff" | "build_succeeded"
+        "prompt"
+            | "status"
+            | "diff"
+            | "build_succeeded"
+            | "accept_coprompt"
+            | "workspace_start"
+            | "workspace_stop"
     ) {
         return Err("Unsupported telemetry type".into());
     }
@@ -307,6 +331,22 @@ async fn send_telemetry(
     })
     .await
     .map_err(|e| format!("Telemetry worker: {e}"))?
+}
+
+#[tauri::command]
+fn workspace_status(state: tauri::State<'_, Arc<PublishState>>) -> String {
+    let slot = state.session.lock().unwrap();
+    slot.as_ref()
+        .map(|s| s.workspace.lock().unwrap().clone())
+        .unwrap_or_else(|| "off".into())
+}
+
+#[tauri::command]
+fn room_suggestions(state: tauri::State<'_, Arc<PublishState>>) -> serde_json::Value {
+    let slot = state.session.lock().unwrap();
+    slot.as_ref()
+        .map(|s| s.suggestions.lock().unwrap().clone())
+        .unwrap_or_else(|| serde_json::json!([]))
 }
 
 #[tauri::command]
@@ -334,6 +374,8 @@ fn main() {
             stop_publish,
             publish_status,
             send_telemetry,
+            room_suggestions,
+            workspace_status,
             shield_status,
             set_allowlist,
             set_panic,

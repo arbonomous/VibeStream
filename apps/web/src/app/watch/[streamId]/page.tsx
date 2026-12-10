@@ -19,6 +19,7 @@ export default async function WatchPage({
     <WatchRoom
       key={`${streamId}:${!!sample}`}
       demoMode={!!sample}
+      gated={!!process.env.DATABASE_URL}
       stream={
         sample || {
           id: streamId,

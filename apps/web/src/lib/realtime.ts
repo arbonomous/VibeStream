@@ -29,15 +29,20 @@ const empty: RoomState = {
   startedAt: null,
 };
 
-export function useRealtime(slug: string, demo: boolean) {
+export function useRealtime(
+  slug: string,
+  paused: boolean,
+  code: string | undefined,
+) {
   const [view, setView] = useState<{
     slug: string;
     connected: boolean;
     room: RoomState;
   }>({ slug, connected: false, room: empty });
   const socket = useRef<WebSocket | null>(null);
+  const [notice, setNotice] = useState("");
   useEffect(() => {
-    if (demo) return;
+    if (paused) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     let delay = 500;
@@ -52,10 +57,18 @@ export function useRealtime(slug: string, demo: boolean) {
         return;
       }
       socket.current = ws;
+      ws.onopen = () => {
+        if (code !== undefined)
+          ws.send(JSON.stringify({ channel: "authorize", code }));
+      };
       ws.onmessage = (event) => {
         if (disposed) return;
         try {
           const message = JSON.parse(event.data);
+          if (message.channel === "error") {
+            setNotice("Your message could not be saved. Try sending it again.");
+            return;
+          }
           if (
             message.channel !== "snapshot" ||
             !Array.isArray(message.chat) ||
@@ -68,13 +81,14 @@ export function useRealtime(slug: string, demo: boolean) {
           /* A malformed message does not replace the last snapshot. */
         }
       };
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         if (disposed) return;
         setView((v) =>
           v.slug === slug
             ? { ...v, connected: false }
             : { slug, connected: false, room: empty },
         );
+        if (event.code === 4401) return;
         timer = setTimeout(connect, delay);
         delay = Math.min(15_000, delay * 2);
       };
@@ -86,7 +100,7 @@ export function useRealtime(slug: string, demo: boolean) {
       socket.current?.close();
       socket.current = null;
     };
-  }, [slug, demo]);
+  }, [slug, paused, code]);
   function send(payload: unknown) {
     if (
       view.slug !== slug ||
@@ -98,8 +112,9 @@ export function useRealtime(slug: string, demo: boolean) {
     return true;
   }
   return {
-    room: view.slug === slug ? view.room : empty,
-    connected: view.slug === slug && view.connected,
+    room: !paused && view.slug === slug ? view.room : empty,
+    connected: !paused && view.slug === slug && view.connected,
+    notice,
     send,
   };
 }
