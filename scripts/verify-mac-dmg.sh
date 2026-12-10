@@ -31,7 +31,7 @@ test -x "$runtime/vision-ocr"
 test -x "$runtime/node"
 (
   cd "$runtime"
-  ./node --input-type=module -e 'await import("@livekit/rtc-node"); await import("pngjs"); await import("ws");'
+  ./node --input-type=module -e 'await import("@livekit/rtc-node"); await import("pngjs"); await import("ws"); await import("@vibestream/redaction-core/source");'
 )
 "$runtime/vision-ocr" < scripts/ocr-test/fixture.png > "$scratch/ocr.tsv"
 grep -q AKIAIOSFODNN7EXAMPLE "$scratch/ocr.tsv"

@@ -54,7 +54,7 @@ npm run build
 node apps/realtime/dist/server.js > "$scratch/realtime.log" 2>&1 & children+=("$!")
 (cd apps/web; exec ../../node_modules/.bin/next start -p 3000 -H 127.0.0.1) > "$scratch/web.log" 2>&1 & children+=("$!")
 (cd apps/desktop-companion; if [[ -x node_modules/.bin/vite ]]; then exec ./node_modules/.bin/vite preview --host 127.0.0.1 --port 1420; else exec ../../node_modules/.bin/vite preview --host 127.0.0.1 --port 1420; fi) > "$scratch/desktop.log" 2>&1 & children+=("$!")
-for url in http://127.0.0.1:3000 http://127.0.0.1:8787/healthz http://127.0.0.1:1420; do
+for url in http://127.0.0.1:3000 http://127.0.0.1:8787/healthz http://127.0.0.1:1420 "http://$node_ip:7880"; do
   for _ in {1..50}; do if curl -fsS -o "$scratch/health" "$url" 2> "$scratch/curl.log"; then break; fi; sleep 0.2; done
   if ! curl -fsS -o "$scratch/health" "$url"; then tail -n 20 "$scratch/"*.log; exit 1; fi
 done

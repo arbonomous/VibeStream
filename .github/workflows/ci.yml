@@ -155,3 +155,58 @@ jobs:
           CHROME_BIN: /usr/bin/google-chrome
           VS_TEST_DISABLE_BROWSER_SANDBOX: "1"
         run: bash scripts/linux-capture-test/run.sh /tmp/vibestream-linux-window.png
+
+  livekit-media-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: scripts/ocr-test
+      - name: Install Tesseract OCR and FFmpeg
+        run: |
+          pkgs=(tesseract-ocr)
+          command -v ffmpeg >/dev/null 2>&1 || pkgs+=(ffmpeg)
+          sudo apt-get update -o Acquire::http::Timeout=15 -o Acquire::Retries=3
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::http::Timeout=15 -o Acquire::Retries=3 "${pkgs[@]}"
+      - run: npm ci
+      - name: Run LiveKit two-viewer media acceptance
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+          VS_TEST_DISABLE_BROWSER_SANDBOX: "1"
+          VS_TEST_PCM_MIC: "1"
+          VS_TEST_FAULT: malformed
+        run: npm run test:media:isolated
+
+  macos-broadcaster-build:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop-companion/src-tauri
+      - run: npm ci
+      - name: Build desktop companion web assets
+        run: npm run build -w apps/desktop-companion
+      - name: Run desktop companion Rust unit tests
+        run: cargo test --locked --manifest-path apps/desktop-companion/src-tauri/Cargo.toml
+      - name: Build macOS Vision helper, runtime, and unsigned DMG
+        run: npm run build:mac
+      - name: Verify unsigned macOS DMG bundle and bundled Vision OCR
+        run: |
+          shopt -s nullglob
+          dmgs=(apps/desktop-companion/src-tauri/target/release/bundle/dmg/*.dmg)
+          test "${#dmgs[@]}" -eq 1
+          bash scripts/verify-mac-dmg.sh "${dmgs[0]}"
