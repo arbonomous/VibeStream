@@ -48,6 +48,8 @@ VS_TEST_MASKED_OUTPUT=/tmp/vibestream-masked.png cargo test --locked --manifest-
 CHROME_BIN=/path/to/chrome npm run test:watch
 ```
 
+For the repeatable browser/media acceptance test on an isolated machine, set `VS_TEST_LIVEKIT_BIN` to a local LiveKit server binary, `CHROME_BIN` to Chromium, and run `bash scripts/local-acceptance.sh`. It generates a synthetic masked PNG and tone, refuses occupied service ports or an existing database, and cleans up its processes. Set `VS_TEST_LIVEKIT_NODE_IP` to the isolated IPv4 interface reachable by the test browser and RTC helper; do not use an externally exposed interface.
+
 The Rust command uses Tesseract to verify the shared masking code with synthetic pixels. The watch test shows those masked pixels through LiveKit and checks the room, but neither test exercises native screen capture or Apple's Vision engine. On Linux, `scripts/linux-capture-test/run.sh` additionally checks the shared capture path with two synthetic windows on an isolated X11 desktop. The Mac-only `scripts/verify-mac-dmg.sh path/to/VibeStream.dmg` checks a mounted bundle and synthetic Vision recognition. Native privacy verification still needs the packaged app and a clean synthetic Cursor project.
 
 ## Optional restricted room and persistent chat

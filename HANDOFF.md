@@ -66,3 +66,7 @@ An admin-only CLI assigns a display profile and title to an already registered r
 - On-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
 - On-device global panic verification, system-wide or on-device clipboard safeguards, native verification of recording purge timing, live microphone capture, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.
+
+## Reproduce the isolated media test
+
+`bash scripts/local-acceptance.sh` builds the browser and service code, generates a masked synthetic PNG and a pure audio tone, launches temporary test services, and runs the two-viewer test. It requires a local LiveKit binary, a Chromium binary and an IPv4 test interface reachable by the browser and Node RTC client. The all-loopback ICE attempt on the original isolated host did not deliver a browser media track; the host's isolated interface did. This test uses no Postgres, Redis, microphone, desktop session, real credentials or personal workspace. The Postgres and Redis checks are documented and run separately.

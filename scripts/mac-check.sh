@@ -32,13 +32,12 @@ else
   say_miss "Homebrew" '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
 fi
 
-# 4. Node.js >= 20 (npm ships with it; npm is all this repo needs)
+# 4. Node.js >= 22.12 (npm ships with it; npm is all this repo needs)
 if command -v node >/dev/null 2>&1; then
-  major=$(node -p 'process.versions.node.split(".")[0]')
-  if [ "$major" -ge 20 ]; then
+  if node -e 'const [m,n]=process.versions.node.split(".").map(Number); process.exit(m>22 || m===22&&n>=12 ? 0:1)'; then
     say_ok "node $(node --version) + npm $(npm --version)"
   else
-    say_miss "node >= 20 (found $(node --version))" "brew install node"
+    say_miss "node >= 22.12 (found $(node --version))" "brew install node"
   fi
 else
   say_miss "node + npm" "brew install node"
@@ -65,8 +64,8 @@ fi
 echo "--------------------"
 if [ "$missing" -eq 0 ]; then
   echo "All set. Next:"
-  echo "  cd \$HOME/VibeStream && npm install"
-  echo "  cd \$HOME/VibeStream && cp .env.example .env && docker compose up -d"
+  echo "  cd \$HOME/VibeStream && npm ci"
+  echo "  cd \$HOME/VibeStream && docker compose up -d livekit"
   echo "  cd \$HOME/VibeStream && npm run dev:realtime"
   echo "  cd \$HOME/VibeStream && npm run dev:web        # http://localhost:3000"
 else

@@ -17,9 +17,11 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const tauri = resolve(root, "apps/desktop-companion/src-tauri");
 const runtime = resolve(tauri, "runtime");
 const stage = mkdtempSync(join(tmpdir(), "vibestream-runtime-"));
-const nodeVersion = Number(process.versions.node.split(".")[0]);
-if (nodeVersion < 22)
-  throw new Error("Use Node.js 22 or later to prepare the broadcaster runtime");
+const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number);
+if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 12))
+  throw new Error(
+    "Use Node.js 22.12 or later to prepare the broadcaster runtime",
+  );
 try {
   // Use the checked-in workspace lock and install only this workspace's
   // production dependencies. No user settings or shell environment files.

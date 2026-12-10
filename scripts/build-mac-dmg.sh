@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ "$(uname -s)" != Darwin ]; then
-  printf '%s\n' 'The .dmg build requires a Mac with Xcode Command Line Tools, Rust, Node 22+, and npm.' >&2
+  printf '%s\n' 'The .dmg build requires a Mac with Xcode Command Line Tools, Rust, Node 22.12+, and npm.' >&2
   exit 1
 fi
 xcode-select -p >/dev/null
