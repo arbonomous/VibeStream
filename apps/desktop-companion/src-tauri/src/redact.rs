@@ -11,16 +11,53 @@ pub struct Rule {
 
 pub fn rules() -> Vec<Rule> {
     vec![
-        Rule { id: "openai-api-key", pattern: Regex::new(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b").unwrap() },
-        Rule { id: "anthropic-api-key", pattern: Regex::new(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b").unwrap() },
-        Rule { id: "github-token", pattern: Regex::new(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b").unwrap() },
-        Rule { id: "aws-access-key-id", pattern: Regex::new(r"\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b").unwrap() },
-        Rule { id: "jwt", pattern: Regex::new(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{2,}\b").unwrap() },
-        Rule { id: "stripe-key", pattern: Regex::new(r"\b[rs]k_(?:live|test)_[0-9A-Za-z]{16,}\b").unwrap() },
-        Rule { id: "slack-token", pattern: Regex::new(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b").unwrap() },
-        Rule { id: "google-api-key", pattern: Regex::new(r"\bAIza[0-9A-Za-z_-]{35}\b").unwrap() },
-        Rule { id: "email-address", pattern: Regex::new(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b").unwrap() },
-        Rule { id: "ipv4-address", pattern: Regex::new(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b").unwrap() },
+        Rule {
+            id: "openai-api-key",
+            pattern: Regex::new(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b").unwrap(),
+        },
+        Rule {
+            id: "anthropic-api-key",
+            pattern: Regex::new(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b").unwrap(),
+        },
+        Rule {
+            id: "github-token",
+            pattern: Regex::new(
+                r"\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b",
+            )
+            .unwrap(),
+        },
+        Rule {
+            id: "aws-access-key-id",
+            pattern: Regex::new(r"\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b").unwrap(),
+        },
+        Rule {
+            id: "jwt",
+            pattern: Regex::new(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{2,}\b")
+                .unwrap(),
+        },
+        Rule {
+            id: "stripe-key",
+            pattern: Regex::new(r"\b[rs]k_(?:live|test)_[0-9A-Za-z]{16,}\b").unwrap(),
+        },
+        Rule {
+            id: "slack-token",
+            pattern: Regex::new(r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b").unwrap(),
+        },
+        Rule {
+            id: "google-api-key",
+            pattern: Regex::new(r"\bAIza[0-9A-Za-z_-]{35}\b").unwrap(),
+        },
+        Rule {
+            id: "email-address",
+            pattern: Regex::new(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b").unwrap(),
+        },
+        Rule {
+            id: "ipv4-address",
+            pattern: Regex::new(
+                r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b",
+            )
+            .unwrap(),
+        },
     ]
 }
 
@@ -61,7 +98,9 @@ mod tests {
     fn detects_openai_key() {
         let rs = rules();
         let text = format!("key is sk-{}{} done", "x".repeat(20), "y".repeat(10));
-        assert!(rs.iter().any(|r| r.id == "openai-api-key" && r.pattern.is_match(&text)));
+        assert!(rs
+            .iter()
+            .any(|r| r.id == "openai-api-key" && r.pattern.is_match(&text)));
     }
 
     #[test]

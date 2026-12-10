@@ -1,0 +1,162 @@
+const { chromium } = require("playwright-core");
+const { spawn } = require("node:child_process");
+const { PNG } = require("pngjs");
+const assert = require("node:assert/strict");
+const { readFileSync, mkdirSync } = require("node:fs");
+const { join, resolve } = require("node:path");
+const opts = {
+  executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome",
+  headless: true,
+  args:
+    process.env.VS_TEST_DISABLE_BROWSER_SANDBOX === "1" ? ["--no-sandbox"] : [],
+};
+(async () => {
+  const browser = await chromium.launch(opts);
+  let helper;
+  const screenshots = process.env.VS_TEST_SCREENSHOTS;
+  if (screenshots) mkdirSync(screenshots, { recursive: true });
+  try {
+    const a = await browser.newPage({
+      viewport: { width: 1460, height: 1200 },
+    });
+    const b = await browser.newPage({ viewport: { width: 900, height: 1500 } });
+    for (const p of [a, b])
+      p.on("pageerror", (e) => console.log("BROWSER ERROR:", e.message));
+    const slug = `local-e2e-${process.pid}`;
+    const route = `http://localhost:3000/watch/${slug}`;
+    await Promise.all([a.goto(route), b.goto(route)]);
+    await a.getByText("connected", { exact: true }).waitFor();
+    await a
+      .getByRole("textbox", { name: "Chat message" })
+      .fill("Can the viewer see this chat?");
+    await a.getByRole("button", { name: "Send", exact: true }).click();
+    await b.getByText("Can the viewer see this chat?").waitFor();
+    await b
+      .getByRole("textbox", { name: "Prompt suggestion" })
+      .fill("Add a fast keyboard shortcut");
+    await b.getByRole("button", { name: "Queue", exact: true }).click();
+    await a
+      .getByRole("button", { name: "Upvote Add a fast keyboard shortcut" })
+      .click();
+    await b
+      .getByRole("button", { name: "Upvote Add a fast keyboard shortcut" })
+      .getByText("2")
+      .waitFor();
+    helper = spawn(
+      "node",
+      [resolve("apps/desktop-companion/src-tauri/publish-helper.mjs")],
+      {
+        env: { ...process.env, VS_SLUG: slug },
+        stdio: ["pipe", "pipe", "inherit"],
+      },
+    );
+    // Accept only a synthetic fixture that has passed the Rust masking test.
+    // This browser test never captures the host display.
+    const masked = readFileSync(
+      process.env.VS_TEST_MASKED_OUTPUT || "/tmp/vibestream-masked.png",
+    );
+    const png = PNG.sync.read(masked);
+    const x = Number(process.env.VS_TEST_MASK_X ?? 260);
+    const y = Number(process.env.VS_TEST_MASK_Y ?? 106);
+    const pixelFrame =
+      JSON.stringify({ png: masked.toString("base64") }) + "\n";
+    const ready = new Promise((resolve, reject) => {
+      helper.stdout.on("data", (part) => {
+        if (String(part).includes("VIDEO_READY")) resolve();
+      });
+      helper.on("exit", (code) => reject(new Error("helper exited " + code)));
+      setTimeout(() => reject(new Error("helper not ready")), 20000).unref();
+    });
+    helper.stdin.write(pixelFrame);
+    await ready;
+    const trackFrames = setInterval(() => helper.stdin.write(pixelFrame), 500);
+    try {
+      helper.stdin.write(
+        JSON.stringify({
+          channel: "prompt",
+          payload: {
+            model: "Fixture only",
+            text: "Add a shortcuts panel to onboarding",
+          },
+        }) + "\n",
+      );
+      helper.stdin.write(
+        JSON.stringify({
+          channel: "diff",
+          payload: {
+            file: "src/help.ts",
+            patch: '+ export const shortcut = "K";',
+          },
+        }) + "\n",
+      );
+      helper.stdin.write(
+        JSON.stringify({
+          channel: "build_succeeded",
+          payload: { label: "Fixture build passed" },
+        }) + "\n",
+      );
+      for (const p of [a, b]) {
+        await p.getByText("Fixture build passed").waitFor();
+        await p
+          .getByText("Add a shortcuts panel to onboarding", { exact: true })
+          .waitFor();
+        await p.waitForFunction(
+          () => document.querySelector("video")?.readyState >= 2,
+        );
+      }
+      const media = await a
+        .locator("video")
+        .evaluate((v) => ({ width: v.videoWidth, height: v.videoHeight }));
+      assert.deepEqual(media, { width: png.width, height: png.height });
+      const display = await a.locator("video").evaluate(
+        (v, { x, y }) => {
+          const c = document.createElement("canvas");
+          c.width = v.videoWidth;
+          c.height = v.videoHeight;
+          const context = c.getContext("2d");
+          context.drawImage(v, 0, 0);
+          return [...context.getImageData(x, y, 1, 1).data];
+        },
+        { x, y },
+      );
+      assert.ok(display[3] === 255 && display[0] < 40);
+      if (screenshots) {
+        await a.screenshot({
+          path: join(screenshots, "vibestream-live-sandbox.png"),
+          fullPage: true,
+        });
+        await b.screenshot({
+          path: join(screenshots, "vibestream-live-narrow.png"),
+          fullPage: true,
+        });
+      }
+    } finally {
+      clearInterval(trackFrames);
+    }
+    helper.stdin.end();
+    await a.getByText("Waiting for the broadcaster").waitFor();
+    const c = await browser.newPage({ viewport: { width: 1360, height: 950 } });
+    await c.goto("http://localhost:1420");
+    await c.getByText("Browser preview", { exact: true }).waitFor();
+    assert.equal(
+      await c
+        .getByRole("button", { name: "Go live", exact: true })
+        .isDisabled(),
+      true,
+    );
+    if (screenshots)
+      await c.screenshot({
+        path: join(screenshots, "vibestream-broadcaster-preview.png"),
+        fullPage: true,
+      });
+    console.log(
+      "PASS: two Chromium viewers; real chat, vote, prompt, diff, chapter + OCR-masked fixture video from rtc-node; stop removed track; broadcaster browser preview cannot go live",
+    );
+  } finally {
+    helper?.kill();
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

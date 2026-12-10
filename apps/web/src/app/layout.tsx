@@ -2,12 +2,16 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "VibeStream - stream your AI builds, leak nothing",
+  title: "VibeStream | Live coding rooms",
   description:
-    "Live streaming for AI-native developers. Client-side zero-leak capture scrubs API keys, .env files and private windows before frames leave your machine.",
+    "Live coding with a selected-window broadcaster, local OCR masking, and a shared prompt feed.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   return (
     <html lang="en" className="dark">
       <body className="min-h-screen bg-base antialiased">{children}</body>

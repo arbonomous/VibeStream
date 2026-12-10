@@ -3,11 +3,11 @@ import { Badge } from "./ui/badge";
 export function ShieldBadge({ active }: { active: boolean }) {
   return active ? (
     <Badge tone="shield">
-      <ShieldIcon /> Zero-Leak Shield Active
+      <ShieldIcon /> OCR redaction enabled
     </Badge>
   ) : (
     <Badge tone="warn">
-      <ShieldIcon /> Shield Offline
+      <ShieldIcon /> Redaction status unknown
     </Badge>
   );
 }

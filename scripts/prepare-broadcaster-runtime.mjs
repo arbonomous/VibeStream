@@ -1,0 +1,83 @@
+import {
+  cpSync,
+  copyFileSync,
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  realpathSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const tauri = resolve(root, "apps/desktop-companion/src-tauri");
+const runtime = resolve(tauri, "runtime");
+const stage = mkdtempSync(join(tmpdir(), "vibestream-runtime-"));
+const nodeVersion = Number(process.versions.node.split(".")[0]);
+if (nodeVersion < 22)
+  throw new Error("Use Node.js 22 or later to prepare the broadcaster runtime");
+try {
+  // Use the checked-in workspace lock and install only this workspace's
+  // production dependencies. No user settings or shell environment files.
+  for (const workspace of [
+    "apps/desktop-companion",
+    "apps/web",
+    "apps/realtime",
+    "packages/redaction-core",
+  ]) {
+    mkdirSync(join(stage, workspace), { recursive: true });
+    copyFileSync(
+      join(root, workspace, "package.json"),
+      join(stage, workspace, "package.json"),
+    );
+  }
+  for (const file of ["package.json", "package-lock.json"])
+    copyFileSync(join(root, file), join(stage, file));
+  execFileSync(
+    "npm",
+    [
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "-w",
+      "apps/desktop-companion",
+    ],
+    { cwd: stage, stdio: "inherit" },
+  );
+  rmSync(runtime, { force: true, recursive: true });
+  mkdirSync(runtime);
+  copyFileSync(realpathSync(process.execPath), join(runtime, "node"));
+  chmodSync(join(runtime, "node"), 0o755);
+  copyFileSync(
+    join(tauri, "publish-helper.mjs"),
+    join(runtime, "publish-helper.mjs"),
+  );
+  const modules = join(stage, "node_modules");
+  cpSync(modules, join(runtime, "node_modules"), {
+    recursive: true,
+    filter: (path) => !["@vibestream", ".bin"].includes(path.split("/").at(-1)),
+  });
+  execFileSync(
+    join(runtime, "node"),
+    [
+      "--input-type=module",
+      "-e",
+      "await import('@livekit/rtc-node'); await import('pngjs'); await import('ws');",
+    ],
+    { cwd: runtime, stdio: "inherit" },
+  );
+  const version = JSON.parse(
+    readFileSync(join(root, "apps/desktop-companion/package.json"), "utf8"),
+  ).version;
+  console.log(
+    `VibeStream ${version} runtime verified for ${process.platform}/${process.arch}`,
+  );
+} finally {
+  rmSync(stage, { recursive: true, force: true });
+}

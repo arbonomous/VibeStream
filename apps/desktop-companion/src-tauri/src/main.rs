@@ -1,14 +1,5 @@
-//! VibeStream Broadcaster: zero-leak capture + privacy pipeline.
-//!
-//! Pipeline order (per frame, all local):
-//!   capture (allowlisted windows only)
-//!   -> workspace guard (restricted file focused? full-frame blur)
-//!   -> OCR secret scan (redact.rs rules + entropy) -> burn opaque boxes
-//!   -> clipboard guard (Cmd+V with secret contents pauses video 3s)
-//!   -> encode -> LiveKit WebRTC publish
-//! Panic hotkey (Cmd/Ctrl+Shift+X): freeze video, mute audio, purge ring buffer.
-
 mod capture;
+mod ocr;
 mod redact;
 
 use capture::WindowInfo;
@@ -18,6 +9,7 @@ use std::io::Write as _;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use tauri::{AppHandle, Manager};
 
 struct ShieldState {
     frozen: AtomicBool,
@@ -28,40 +20,20 @@ struct ShieldState {
 struct ShieldStatus {
     frozen: bool,
     allowlist: Vec<String>,
-    ring_buffer_seconds: u32,
 }
 
 #[derive(Serialize)]
 struct WindowList {
     windows: Vec<WindowInfo>,
-    /// "native" (real ScreenCaptureKit enumeration) or "demo" (fallback).
+    /// The desktop app lists native windows only.
     source: &'static str,
 }
 
-/// Real window list for the Allowlist UI. Allowlisted flags come from
-/// ShieldState; when the stored allowlist is empty (first run with real
-/// windows), dev-tools and browsers default to allowed.
+/// No window is allowed before it is explicitly selected by the broadcaster.
 #[tauri::command]
 fn list_windows(state: tauri::State<'_, Arc<ShieldState>>) -> WindowList {
-    let mut stored = state.allowlist.lock().unwrap().clone();
+    let stored = state.allowlist.lock().unwrap().clone();
     let native = capture::enumerate_native();
-    if native.is_empty() {
-        let mut demo = capture::demo_windows();
-        if !stored.is_empty() {
-            for w in &mut demo {
-                w.allowlisted = stored.contains(&w.id);
-            }
-        }
-        return WindowList { windows: demo, source: "demo" };
-    }
-    if stored.is_empty() {
-        stored = native
-            .iter()
-            .filter(|w| capture::default_allowlisted(&w.app))
-            .map(|w| w.id.clone())
-            .collect();
-        *state.allowlist.lock().unwrap() = stored.clone();
-    }
     let windows = native
         .into_iter()
         .map(|mut w| {
@@ -69,7 +41,10 @@ fn list_windows(state: tauri::State<'_, Arc<ShieldState>>) -> WindowList {
             w
         })
         .collect();
-    WindowList { windows, source: "native" }
+    WindowList {
+        windows,
+        source: "native",
+    }
 }
 
 #[tauri::command]
@@ -77,42 +52,62 @@ fn shield_status(state: tauri::State<'_, Arc<ShieldState>>) -> ShieldStatus {
     ShieldStatus {
         frozen: state.frozen.load(Ordering::SeqCst),
         allowlist: state.allowlist.lock().unwrap().clone(),
-        ring_buffer_seconds: 30,
     }
 }
 
 #[tauri::command]
-fn set_allowlist(state: tauri::State<'_, Arc<ShieldState>>, windows: Vec<String>) {
-    *state.allowlist.lock().unwrap() = windows;
+fn set_allowlist(
+    shield: tauri::State<'_, Arc<ShieldState>>,
+    state: tauri::State<'_, Arc<PublishState>>,
+    windows: Vec<String>,
+) {
+    let mut session = state.session.lock().unwrap();
+    if session
+        .as_ref()
+        .is_some_and(|s| !windows.contains(&s.window_id))
+    {
+        session.take();
+    }
+    *shield.allowlist.lock().unwrap() = windows;
 }
 
 /// Capture one frame of an allowlisted window for the preview monitor.
 /// Refuses when the stream is frozen (panic) or the window is not allowlisted.
 #[tauri::command]
-fn capture_frame(
+async fn capture_frame(
     state: tauri::State<'_, Arc<ShieldState>>,
     window_id: String,
 ) -> Result<capture::FramePayload, String> {
-    if state.frozen.load(Ordering::SeqCst) {
-        return Err("stream frozen by panic hotkey".to_string());
-    }
-    let allow = state.allowlist.lock().unwrap().clone();
-    if !allow.contains(&window_id) {
-        return Err("window not allowlisted".to_string());
-    }
-    capture::capture_window_png(&window_id)
+    let shield = Arc::clone(state.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        let allowed = || {
+            !shield.frozen.load(Ordering::SeqCst)
+                && shield.allowlist.lock().unwrap().contains(&window_id)
+        };
+        if !allowed() {
+            return Err("Allow this window and clear panic before capturing".into());
+        }
+        let frame = capture::capture_window_png(&window_id)?;
+        if !allowed() {
+            return Err("Preview stopped before its scan finished".into());
+        }
+        Ok(frame)
+    })
+    .await
+    .map_err(|e| format!("Capture worker: {e}"))?
 }
 
-/// Panic: freeze + mute + purge the trailing 30s ring buffer.
+/// Panic stops the publisher immediately. Clearing panic never starts it again.
 #[tauri::command]
-fn panic_freeze(state: tauri::State<'_, Arc<ShieldState>>) -> bool {
-    let now_frozen = !state.frozen.load(Ordering::SeqCst);
-    state.frozen.store(now_frozen, Ordering::SeqCst);
-    if now_frozen {
-        // Ring buffer purge happens in the encoder thread; this flag tells it
-        // to drop the trailing window instead of transmitting it.
+fn set_panic(
+    shield: tauri::State<'_, Arc<ShieldState>>,
+    state: tauri::State<'_, Arc<PublishState>>,
+    frozen: bool,
+) {
+    shield.frozen.store(frozen, Ordering::SeqCst);
+    if frozen {
+        stop_publish_inner(&state);
     }
-    now_frozen
 }
 
 #[tauri::command]
@@ -130,61 +125,188 @@ fn check_path(path: String) -> bool {
 }
 
 struct PublishState {
-    child: std::sync::Mutex<Option<Child>>,
-    stop: AtomicBool,
-    win: std::sync::Mutex<String>,
+    session: std::sync::Mutex<Option<Session>>,
 }
 
-fn stop_publish_inner(state: &PublishState) {
-    state.stop.store(true, Ordering::SeqCst);
-    if let Some(mut c) = state.child.lock().unwrap().take() {
-        let _ = c.kill();
+struct Session {
+    child: Child,
+    stop: Arc<AtomicBool>,
+    window_id: String,
+    input: Arc<std::sync::Mutex<std::process::ChildStdin>>,
+    ready: Arc<AtomicBool>,
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 
-/// Native publish fallback: spawn the Node helper (rtc-node) and feed it
-/// redacted frames as JSON lines on stdin, ~1 per second. Frames that fail
-/// OCR (redacted=false) are NEVER written to the helper.
+fn stop_publish_inner(state: &PublishState) {
+    state.session.lock().unwrap().take();
+}
+
 #[tauri::command]
 fn start_publish(
+    app: AppHandle,
     state: tauri::State<'_, Arc<PublishState>>,
+    shield: tauri::State<'_, Arc<ShieldState>>,
     window_id: String,
     slug: String,
-) -> Result<String, String> {
-    stop_publish_inner(&state);
-    state.stop.store(false, Ordering::SeqCst);
-    let mut child = Command::new("node")
-        .arg("publish-helper.mjs")
+) -> Result<(), String> {
+    use std::io::{BufRead, BufReader};
+    if !regex::Regex::new(r"^[a-z0-9][a-z0-9-]{0,63}$")
+        .unwrap()
+        .is_match(&slug)
+    {
+        return Err("Invalid room slug".into());
+    }
+    let mut slot = state.session.lock().unwrap();
+    if shield.frozen.load(Ordering::SeqCst)
+        || !shield.allowlist.lock().unwrap().contains(&window_id)
+    {
+        return Err("Choose an allowed window and clear panic first".into());
+    }
+    slot.take();
+    let dev = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let bundled = app
+        .path()
+        .resource_dir()
+        .map_err(|e| e.to_string())?
+        .join("runtime");
+    let (node, helper) = if bundled.join("publish-helper.mjs").is_file() {
+        (bundled.join("node"), bundled.join("publish-helper.mjs"))
+    } else if cfg!(debug_assertions) {
+        ("node".into(), dev.join("publish-helper.mjs"))
+    } else {
+        return Err("Broadcaster runtime is missing. Reinstall the app.".into());
+    };
+    let mut child = Command::new(node)
+        .arg(helper)
+        .env(
+            "PATH",
+            format!(
+                "/opt/homebrew/bin:/usr/local/bin:{}",
+                std::env::var("PATH").unwrap_or_default()
+            ),
+        )
         .env("VS_SLUG", &slug)
-        .current_dir(std::env::current_dir().map_err(|e| format!("cwd: {:?}", e))?)
         .stdin(Stdio::piped())
-        .stdout(Stdio::inherit())
+        .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .map_err(|e| format!("spawn node helper: {:?}", e))?;
-    let mut stdin = child.stdin.take().ok_or("helper stdin missing")?;
-    *state.child.lock().unwrap() = Some(child);
-    *state.win.lock().unwrap() = window_id;
-    let stop = Arc::clone(state.inner());
-    std::thread::spawn(move || loop {
-        if stop.stop.load(Ordering::SeqCst) {
-            break;
+        .map_err(|e| format!("Could not start the video helper: {e}"))?;
+    let input = Arc::new(std::sync::Mutex::new(
+        child.stdin.take().ok_or("Video helper input missing")?,
+    ));
+    let output = child.stdout.take().ok_or("Video helper output missing")?;
+    let ready = Arc::new(AtomicBool::new(false));
+    let reader_ready = ready.clone();
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            if line == "VIDEO_READY" {
+                reader_ready.store(true, Ordering::SeqCst);
+            }
         }
-        let wid = stop.win.lock().unwrap().clone();
-        if let Ok(f) = capture::capture_window_png(&wid) {
-            if f.redacted {
-                let line = format!(
-                    "{{\"png\":\"{}\",\"width\":{},\"height\":{}}}\n",
-                    f.png_base64, f.width, f.height
-                );
-                if stdin.write_all(line.as_bytes()).is_err() {
+        reader_ready.store(false, Ordering::SeqCst);
+    });
+    let stop = Arc::new(AtomicBool::new(false));
+    *slot = Some(Session {
+        child,
+        stop: stop.clone(),
+        window_id: window_id.clone(),
+        input: input.clone(),
+        ready,
+    });
+    let shield = Arc::clone(shield.inner());
+    std::thread::spawn(move || {
+        let allowed = || {
+            !stop.load(Ordering::SeqCst)
+                && !shield.frozen.load(Ordering::SeqCst)
+                && shield.allowlist.lock().unwrap().contains(&window_id)
+        };
+        let mut failures = 0;
+        while allowed() {
+            if let Ok(frame) = capture::capture_window_png(&window_id) {
+                failures = 0;
+                if frame.redacted && allowed() {
+                    let line = serde_json::json!({"png": frame.png_base64}).to_string() + "\n";
+                    if let Ok(mut pipe) = input.lock() {
+                        if !allowed() || pipe.write_all(line.as_bytes()).is_err() {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+            } else {
+                failures += 1;
+                if failures >= 3 {
                     break;
                 }
             }
+            std::thread::sleep(std::time::Duration::from_millis(750));
         }
-        std::thread::sleep(std::time::Duration::from_millis(1000));
+        // Stop the helper after repeated capture or OCR failures instead of
+        // leaving the previous frame marked live indefinitely.
+        if !stop.swap(true, Ordering::SeqCst) {
+            if let Ok(mut pipe) = input.lock() {
+                let _ = pipe.write_all(b"{\"stop\":true}\n");
+            }
+        }
     });
-    Ok("native publish started".to_string())
+    Ok(())
+}
+
+#[tauri::command]
+fn publish_status(state: tauri::State<'_, Arc<PublishState>>) -> &'static str {
+    let mut slot = state.session.lock().unwrap();
+    let Some(session) = slot.as_mut() else {
+        return "stopped";
+    };
+    match session.child.try_wait() {
+        Ok(None) if session.ready.load(Ordering::SeqCst) => "live",
+        Ok(None) => "starting",
+        _ => {
+            slot.take();
+            "failed"
+        }
+    }
+}
+
+#[tauri::command]
+async fn send_telemetry(
+    state: tauri::State<'_, Arc<PublishState>>,
+    channel: String,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    if !matches!(
+        channel.as_str(),
+        "prompt" | "status" | "diff" | "build_succeeded"
+    ) {
+        return Err("Unsupported telemetry type".into());
+    }
+    let line = serde_json::json!({"channel": channel, "payload": payload}).to_string() + "\n";
+    if line.len() > 12_000 {
+        return Err("Telemetry is too long".into());
+    }
+    let input = {
+        let slot = state.session.lock().unwrap();
+        let session = slot
+            .as_ref()
+            .filter(|s| s.ready.load(Ordering::SeqCst))
+            .ok_or("Video is not live")?;
+        session.input.clone()
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut pipe = input.lock().map_err(|_| "Video helper unavailable")?;
+        pipe.write_all(line.as_bytes())
+            .map_err(|_| "Video helper disconnected".into())
+    })
+    .await
+    .map_err(|e| format!("Telemetry worker: {e}"))?
 }
 
 #[tauri::command]
@@ -192,22 +314,14 @@ fn stop_publish(state: tauri::State<'_, Arc<PublishState>>) {
     stop_publish_inner(&state);
 }
 
-/// Retarget the native publish loop at a different window (no reconnect).
-#[tauri::command]
-fn set_publish_window(state: tauri::State<'_, Arc<PublishState>>, window_id: String) {
-    *state.win.lock().unwrap() = window_id;
-}
-
 fn main() {
     let shield = Arc::new(ShieldState {
         frozen: AtomicBool::new(false),
-        allowlist: std::sync::Mutex::new(vec!["ide".into(), "terminal".into(), "localhost".into()]),
+        allowlist: std::sync::Mutex::new(Vec::new()),
     });
 
     let publish = Arc::new(PublishState {
-        child: std::sync::Mutex::new(None),
-        stop: AtomicBool::new(false),
-        win: std::sync::Mutex::new(String::new()),
+        session: std::sync::Mutex::new(None),
     });
 
     tauri::Builder::default()
@@ -218,18 +332,30 @@ fn main() {
             capture_frame,
             start_publish,
             stop_publish,
-            set_publish_window,
+            publish_status,
+            send_telemetry,
             shield_status,
             set_allowlist,
-            panic_freeze,
+            set_panic,
             scan_text,
             check_path,
         ])
-        .setup(|_app| {
-            // TODO(native): register Cmd/Ctrl+Shift+X via global-hotkey,
-            // start the notify-based workspace watcher, and spawn the capture
-            // pipeline (ScreenCaptureKit on macOS, Graphics.Capture on Windows).
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if let Ok(dir) = app.path().resource_dir() {
+                let helper = dir.join("runtime/vision-ocr");
+                if helper.is_file() {
+                    ocr::set_bundled_ocr(helper);
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = app;
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                stop_publish_inner(&window.state::<Arc<PublishState>>());
+            }
         })
         .run(tauri::generate_context!())
         .expect("error while running VibeStream Broadcaster");

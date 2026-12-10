@@ -1,78 +1,135 @@
-// VibeStream native publish helper (fallback for WKWebView WebRTC limits).
-// Spawned by the Rust side on Go Live. Reads redacted frames as JSON lines
-// on stdin: {"png": "<base64>", "width": N, "height": N}. Frames arrive
-// ALREADY redacted by the Rust OCR pipeline; this helper never sees raw
-// pixels and publishes them to LiveKit via @livekit/rtc-node.
+// Reads only frames already processed by the Rust OCR pipeline. Telemetry
+// travels on an authenticated side channel, separate from the video track.
 import { PNG } from "pngjs";
-import readline from "node:readline";
+import { createInterface } from "node:readline";
+import WebSocket from "ws";
 
 const slug = process.env.VS_SLUG || "frostridge-live";
-const api = process.env.VS_WEB_API || "http://localhost:3000";
+const api = (process.env.VS_WEB_API || "http://localhost:3000").replace(
+  /\/$/,
+  "",
+);
 const livekitUrl = process.env.VS_LIVEKIT_URL || "ws://localhost:7880";
-const publisherToken = process.env.VS_PUBLISHER_TOKEN || "dev-publisher-token";
+const realtime = (process.env.VS_REALTIME_URL || "ws://localhost:8787").replace(
+  /\/$/,
+  "",
+);
+const publisher = process.env.VS_PUBLISHER_TOKEN || "dev-publisher-token";
+const ingest = process.env.VS_INGEST_TOKEN || "dev-ingest-token";
 
-function fail(msg) {
-  console.error(`[publish-helper] FATAL ${msg}`);
-  process.exit(1);
-}
-
-const res = await fetch(`${api}/api/token`, {
-  method: "POST",
-  headers: { "content-type": "application/json", "x-publisher-token": publisherToken },
-  body: JSON.stringify({ room: slug, identity: "broadcaster-native", role: "publisher" }),
-}).catch((e) => fail(`token fetch: ${e?.cause?.code ?? e?.message ?? e} (is the web app running at ${api}?)`));
-if (!res.ok) fail(`token fetch: HTTP ${res.status}`);
-const { token } = await res.json().catch(() => fail("token fetch: bad JSON"));
-
-const lk = await import("@livekit/rtc-node");
-const room = new lk.Room();
-await room.connect(livekitUrl, token).catch((e) => fail(`room connect: ${e?.message ?? e}`));
-console.log(`[publish-helper] connected to room ${slug}`);
-
-let source = null;
-let track = null;
-let fw = 0;
-let fh = 0;
-
-readline.createInterface({ input: process.stdin }).on("line", (line) => {
-  (async () => {
+async function start() {
+  const response = await fetch(`${api}/api/token`, {
+    method: "POST",
+    signal: AbortSignal.timeout(6000),
+    headers: {
+      "content-type": "application/json",
+      "x-publisher-token": publisher,
+    },
+    body: JSON.stringify({ room: slug, role: "publisher" }),
+  });
+  if (!response.ok)
+    throw new Error(`Video token request: HTTP ${response.status}`);
+  const { token } = await response.json();
+  const lk = await import("@livekit/rtc-node");
+  const room = new lk.Room();
+  await room.connect(livekitUrl, token);
+  room.on(lk.RoomEvent.Disconnected, () => process.exit(1));
+  let socket;
+  let ingestReady = false;
+  let source;
+  let width;
+  let height;
+  for await (const line of createInterface({ input: process.stdin })) {
     const msg = JSON.parse(line);
+    if (msg.stop) throw new Error("Capture stopped");
+    if (!msg.png) {
+      if (
+        ingestReady &&
+        socket.readyState === WebSocket.OPEN &&
+        socket.bufferedAmount < 65536
+      ) {
+        socket.send(
+          JSON.stringify({ channel: msg.channel, payload: msg.payload }),
+        );
+      }
+      continue;
+    }
     const png = PNG.sync.read(Buffer.from(msg.png, "base64"));
     if (!source) {
-      fw = png.width;
-      fh = png.height;
-      source = new lk.VideoSource(fw, fh);
-      track = lk.LocalVideoTrack.createVideoTrack("screen", source);
-      // NOTE: constructor partial-init silently drops enum fields in this
-      // rtc-ffi-bindings version; fromJson is the reliable path.
-      const opts = lk.TrackPublishOptions.fromJson({ source: 'SOURCE_SCREENSHARE' });
-      await room.localParticipant.publishTrack(track, opts);
-      console.log(`[publish-helper] publishing ${fw}x${fh} screenshare track`);
+      width = png.width;
+      height = png.height;
+      const candidate = new lk.VideoSource(width, height);
+      const track = lk.LocalVideoTrack.createVideoTrack("screen", candidate);
+      await room.localParticipant.publishTrack(
+        track,
+        lk.TrackPublishOptions.fromJson({ source: "SOURCE_SCREENSHARE" }),
+      );
+      source = candidate;
+      // Telemetry is part of going live. Avoid claiming that viewer events
+      // work if the side channel isn't configured or hasn't authenticated.
+      socket = new WebSocket(`${realtime}/ingest/${slug}`, {
+        headers: { authorization: `Bearer ${ingest}` },
+        handshakeTimeout: 5000,
+      });
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(
+          () => reject(new Error("Telemetry handshake timed out")),
+          5000,
+        );
+        socket.on("message", (data) => {
+          if (JSON.parse(String(data)).channel === "ready") {
+            clearTimeout(timeout);
+            resolve();
+          }
+        });
+        socket.on("error", reject);
+        socket.on("close", () => {
+          clearTimeout(timeout);
+          reject(new Error("Telemetry connection closed"));
+          if (ingestReady) process.exit(1);
+        });
+      });
+      ingestReady = true;
     }
-    if (png.data.length !== png.width * png.height * 4) return;
-    let data = png.data;
-    if (png.width !== fw || png.height !== fh) {
-      // Window switched to a different size: letterbox (nearest-neighbour) into the
-      // fixed-size published track instead of dropping every frame.
-      const scale = Math.min(fw / png.width, fh / png.height);
-      const nw = Math.max(1, Math.floor(png.width * scale));
-      const nh = Math.max(1, Math.floor(png.height * scale));
-      const ox = Math.floor((fw - nw) / 2);
-      const oy = Math.floor((fh - nh) / 2);
-      const out = Buffer.alloc(fw * fh * 4);
-      for (let i = 3; i < out.length; i += 4) out[i] = 255; // opaque black
-      for (let y = 0; y < nh; y++) {
-        const sy = Math.min(png.height - 1, Math.floor(y / scale));
-        for (let x = 0; x < nw; x++) {
-          const sx = Math.min(png.width - 1, Math.floor(x / scale));
-          png.data.copy(out, ((y + oy) * fw + (x + ox)) * 4, (sy * png.width + sx) * 4, (sy * png.width + sx) * 4 + 4);
-        }
-      }
-      data = out;
+    const pixels = fitFrame(png, width, height);
+    source.captureFrame(
+      new lk.VideoFrame(pixels, width, height, lk.VideoBufferType.RGBA),
+    );
+    if (!start.ready) {
+      start.ready = true;
+      console.log("VIDEO_READY");
     }
-    source.captureFrame(new lk.VideoFrame(data, fw, fh, lk.VideoBufferType.RGBA));
-  })().catch((e) => console.error(`[publish-helper] frame error: ${e?.message ?? e}`));
-});
+  }
+  socket?.close();
+  await room.disconnect();
+}
 
-process.on("SIGTERM", () => process.exit(0));
-process.on("SIGINT", () => process.exit(0));
+function fitFrame(png, width, height) {
+  if (png.width === width && png.height === height) return png.data;
+  // The selected window can resize while live. Letterbox already-scanned
+  // pixels to keep the video track dimensions steady.
+  const pixels = Buffer.alloc(width * height * 4);
+  for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
+  const scale = Math.min(width / png.width, height / png.height);
+  const drawnWidth = Math.max(1, Math.floor(png.width * scale));
+  const drawnHeight = Math.max(1, Math.floor(png.height * scale));
+  const left = Math.floor((width - drawnWidth) / 2);
+  const top = Math.floor((height - drawnHeight) / 2);
+  for (let y = 0; y < drawnHeight; y++) {
+    for (let x = 0; x < drawnWidth; x++) {
+      const src =
+        (Math.floor(y / scale) * png.width + Math.floor(x / scale)) * 4;
+      const dst = ((y + top) * width + left + x) * 4;
+      png.data.copy(pixels, dst, src, src + 4);
+    }
+  }
+  return pixels;
+}
+
+start().catch(() => {
+  // Do not log raw IPC messages, pixels, URLs containing credentials, or tokens.
+  console.error(
+    "[publish-helper] Video or telemetry connection failed. Check the local services and configuration.",
+  );
+  process.exit(1);
+});

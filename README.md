@@ -1,69 +1,51 @@
 # VibeStream
 
-Live streaming for AI-native developers ("vibe coders"). Ultra-low-latency WebRTC broadcasting paired with a **client-side zero-leak capture engine** that scrubs API keys, `.env` files and unauthorized windows **on the broadcaster's machine, before a single frame is encoded**, plus real-time AI telemetry (live prompt feed, scrubbed git diffs, viewer co-prompting).
+Watch someone build software live. The macOS broadcaster sends a selected window to a LiveKit room. Viewers can chat, suggest prompts, and vote. The broadcaster can share a prompt or diff excerpt and mark a successful build without giving the app access to editor logs or the clipboard.
 
-## Monorepo layout
+**OCR helps spot sensitive text; it cannot guarantee detection.** Only share a window with content you are willing to show. Do not use real credentials in a stream or in a privacy test.
 
-```
-apps/
-  web/                Next.js 15 (App Router) watch platform + directory + token API
-  realtime/           WebSocket hub: chat, co-prompt voting, scrubbed telemetry ingest
-  desktop-companion/  Tauri v2 + Rust broadcaster: capture, redaction, panic hotkey
-packages/
-  redaction-core/     Shared secret detection engine (TS; mirrored in Rust)
-docker-compose.yml    Postgres + Redis + LiveKit (all free, self-hosted)
-```
+## Local room
 
-## Quick start (local, free)
+Requires Node.js 22+ and Docker Compose. From the repository:
 
-Prereqs: Node 20+, Docker, and (for the native app) Rust + Tauri prerequisites.
-On a Mac, `bash scripts/mac-check.sh` verifies everything and prints the one free install command for whatever is missing.
-
-```bash
-cp .env.example .env          # dev defaults work as-is
-docker compose up -d          # postgres :5432, redis :6379, livekit :7880
-npm install
-npm run dev:realtime          # ws hub on :8787
-npm run dev:web               # http://localhost:3000
+```sh
+npm ci
+docker compose up -d livekit
+npm run dev:realtime  # terminal 1
+npm run dev:web       # terminal 2
 ```
 
-Open http://localhost:3000, pick a stream, and you get the theater watch room. With no broadcaster live it shows demo data (labeled "demo"/"simulated feed" in the UI).
+Open `http://localhost:3000` and choose **Open watch room**. The default room is `frostridge-live`. Sample rooms are separate and do not open video or chat connections. No sign-in or paid service is required for local testing. Room history is held in memory, capped, and lost when the realtime service stops. Session chapters mark shared prompts and manual build events; they do not record or rewind video.
 
-### Broadcast (desktop companion)
+Only expose a secured deployment after setting private credentials, access controls, HTTPS/WSS, and browser-reachable LiveKit media ports. Loopback defaults are for one machine, not a remote stream. Knowing a room slug is not an access control. The Postgres and Redis containers are optional scaffolding; the local watch flow does not use them.
 
-```bash
-npm run dev:desktop             # control UI only (vite :1420)
-cd apps/desktop-companion && npm run tauri dev   # full native app (needs Rust)
+## macOS broadcaster
+
+To build a drag-to-Applications DMG, use macOS with Xcode Command Line Tools, Rust, and Node.js 22+:
+
+```sh
+npm ci
+npm run build:mac
 ```
 
-The control UI runs the **real** redaction-core engine in the preview monitor: hit "Inject fake API keys (test)" to watch secrets get masked before anything is transmitted. Native capture (ScreenCaptureKit on macOS, Graphics.Capture on Windows), the global panic hotkey and the 30s ring buffer live in `src-tauri` and are marked `TODO(native)`.
+The build packages Node.js, the native LiveKit client, and a helper that uses Apple's on-device Vision framework. Recipients of the DMG do not need Node, Rust, a source checkout, or Homebrew OCR. The DMG is an unsigned local build; signed and notarized distribution is not set up. The room services still need to be running separately. See [HANDOFF.md](./HANDOFF.md) for checks required before claiming a working native install.
 
-## The zero-leak pipeline (all local, per frame)
+For development, install Tesseract locally, then run `npm run tauri -w apps/desktop-companion -- dev`. Grant the app Screen Recording permission if macOS prompts and relaunch. Choose and allow a window, preview it, then press **Go live**. Open the same room slug in the watch page. **Panic stop** (or Command+Shift+X with the app focused) tears down publishing. Clearing panic does not restart the stream. Stop the stream before changing windows.
 
-1. **Window allowlisting** - only approved windows are captured; everything else is replaced with the "Private Window / Streamer Away" card at the OS capture layer.
-2. **Workspace guard** - opening `.env*`, `*.pem`, `*.key`, `credentials*`, `.ssh/*` etc. triggers a full-frame privacy blur until focus leaves (`isRestrictedPath`).
-3. **Frame secret masking** - OCR word boxes are scanned with 11 named rules (OpenAI, Anthropic, GitHub, AWS, JWT, Stripe, Slack, Google, PEM blocks, email, IPv4), dotenv assignment masking, and a Shannon-entropy fallback; matches are burned in as opaque boxes pre-encode.
-4. **Clipboard guard** - pasting text that matches a secret pauses outgoing frames for 3s.
-5. **Panic hotkey** - `Cmd/Ctrl+Shift+X`: freeze video, mute audio, purge the trailing 30s ring buffer.
-6. **Defense in depth** - chat, co-prompts and telemetry are re-scrubbed server-side by `apps/realtime` before rebroadcast.
+## Checks
 
-`packages/redaction-core` ships with 40 unit tests (`npm test -w packages/redaction-core`); the Rust mirror has its own `cargo test` suite in `src-tauri/src/redact.rs`.
+```sh
+npm test
+npm run test:realtime
+npm run build
+cargo test --locked --manifest-path scripts/ocr-test/Cargo.toml
+```
 
-## What is real vs simulated (honest list)
+To test the complete local video and room path with two Chromium viewers, start LiveKit, realtime, the web server, and `npm run dev:desktop` on ports 7880, 8787, 3000, and 1420. Then run:
 
-| Piece | Status |
-| --- | --- |
-| redaction-core engine + tests | working, verified |
-| Web directory / watch room / chat / co-prompt queue | working; demo data until Postgres + a live broadcaster exist (labeled in UI) |
-| LiveKit player + token API | working; needs `docker compose up` for media |
-| Realtime hub + broadcaster ingest | working (scrubs + rebroadcasts) |
-| Desktop control UI + preview monitor | working against the real engine |
-| Native capture / global hotkey / ring buffer | scaffolded, `TODO(native)`, not compiled here |
-| VOD chapters | schema + UI working; recording pipeline writes them at runtime |
-| Redis usage | provisioned in compose; in-memory fallback today |
+```sh
+VS_TEST_MASKED_OUTPUT=/tmp/vibestream-masked.png cargo test --locked --manifest-path scripts/ocr-test/Cargo.toml
+CHROME_BIN=/path/to/chrome npm run test:watch
+```
 
-## Security notes
-
-- No secrets in this repo. `.env*` is gitignored; use `.env.example`.
-- GitHub push protection is a feature: this repo's own test suite assembles fake secrets at runtime so no realistic key ever sits in source.
-- The LiveKit dev keys in `livekit.yaml` are for localhost only. Generate real keys before exposing the server.
+The Rust command uses Tesseract to verify the shared masking code with synthetic pixels. The watch test shows those masked pixels through LiveKit and checks the room, but neither test exercises native screen capture or Apple's Vision engine. On Linux, `scripts/linux-capture-test/run.sh` additionally checks the shared capture path with two synthetic windows on an isolated X11 desktop. The Mac-only `scripts/verify-mac-dmg.sh path/to/VibeStream.dmg` checks a mounted bundle and synthetic Vision recognition. Native privacy verification still needs the packaged app and a clean synthetic Cursor project.

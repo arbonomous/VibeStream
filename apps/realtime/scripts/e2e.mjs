@@ -1,51 +1,121 @@
-/**
- * E2E check for the realtime hub: start `npm run dev -w apps/realtime`,
- * then run `node apps/realtime/scripts/e2e.mjs`. Verifies broadcaster ingest
- * is scrubbed before viewers see it, chat is scrubbed, voting works and a
- * bad ingest token is rejected.
- */
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { spawn } from "node:child_process";
+import { setTimeout as wait } from "node:timers/promises";
 import WebSocket from "ws";
 
-const base = process.env.REALTIME_URL ?? "ws://localhost:8787";
-const token = process.env.INGEST_TOKEN ?? "dev-ingest-token";
-const slug = "e2e-test";
+const server = spawn(
+  process.execPath,
+  [new URL("../dist/server.js", import.meta.url).pathname],
+  {
+    env: {
+      ...process.env,
+      PORT: "0",
+      REALTIME_HOST: "127.0.0.1",
+      INGEST_TOKEN: "fixture-ingest-token",
+    },
+    stdio: ["ignore", "pipe", "inherit"],
+  },
+);
+const clients = [];
+async function until(fn) {
+  const end = Date.now() + 4000;
+  while (Date.now() < end) {
+    const value = fn();
+    if (value) return value;
+    await wait(20);
+  }
+  throw new Error("Expected room event did not arrive");
+}
+function connect(address, headers) {
+  const ws = new WebSocket(address, { headers });
+  clients.push(ws);
+  const got = [];
+  ws.on("message", (data) => got.push(JSON.parse(data)));
+  return {
+    ws,
+    got,
+    last: () => got.findLast((m) => m.channel === "snapshot"),
+    send: (channel, body) => ws.send(JSON.stringify({ channel, ...body })),
+  };
+}
 
-const viewer = new WebSocket(`${base}/stream/${slug}`);
-const ingest = new WebSocket(`${base}/ingest/${slug}?token=${token}`);
-const bad = new WebSocket(`${base}/ingest/${slug}?token=wrong`);
-
-const received = [];
-viewer.on("message", (d) => received.push(JSON.parse(d)));
-let badClosed = null;
-bad.on("close", (code, reason) => { badClosed = `${code}:${reason}`; });
-
-await new Promise((r) => ingest.on("open", r));
-
-const secret = "sk-" + "E2EtestKEY".repeat(3);
-ingest.send(JSON.stringify({ channel: "prompt", payload: { id: "p1", at: new Date().toISOString(), model: "claude", text: `use key ${secret} here` } }));
-ingest.send(JSON.stringify({ channel: "diff", payload: { id: "d1", at: new Date().toISOString(), file: "a.ts", added: 1, removed: 0, patch: `+ const k = "${secret}"` } }));
-ingest.send(JSON.stringify({ channel: "status", payload: "Running Build" }));
-viewer.send(JSON.stringify({ channel: "chat", text: `my key is ${secret} oops` }));
-viewer.send(JSON.stringify({ channel: "coprompt", text: "add rain physics" }));
-await new Promise((r) => setTimeout(r, 600));
-
-let fails = 0;
-const check = (name, cond) => { console.log(`${cond ? "PASS" : "FAIL"} ${name}`); if (!cond) fails++; };
-
-const promptMsg = received.find((m) => m.channel === "prompt");
-const diffMsg = received.find((m) => m.channel === "diff");
-const statusMsg = received.find((m) => m.channel === "status");
-const chatMsg = received.find((m) => m.channel === "chat");
-const cpMsg = [...received].reverse().find((m) => m.channel === "coprompts");
-
-check("viewer received prompt telemetry", !!promptMsg);
-check("prompt was scrubbed", promptMsg?.prompt.text.includes("[REDACTED]") && !promptMsg.prompt.text.includes(secret));
-check("diff patch was scrubbed", diffMsg?.diff.patch.includes("[REDACTED]") && !diffMsg.diff.patch.includes(secret));
-check("status forwarded", statusMsg?.status === "Running Build");
-check("chat was scrubbed before rebroadcast", chatMsg?.message.text.includes("[REDACTED]") && !chatMsg.message.text.includes(secret));
-check("co-prompt queued + broadcast", cpMsg?.coPrompts.some((p) => p.text === "add rain physics"));
-await new Promise((r) => setTimeout(r, 200));
-check("bad ingest token rejected (4401)", badClosed?.startsWith("4401"));
-
-console.log(fails === 0 ? "ALL E2E CHECKS PASSED" : `${fails} FAILURES`);
-process.exit(fails === 0 ? 0 : 1);
+try {
+  const [data] = await once(server.stdout, "data");
+  const base = `ws://127.0.0.1:${String(data).trim().split(":").at(-1)}`;
+  const a = connect(`${base}/stream/e2e`);
+  const b = connect(`${base}/stream/e2e`);
+  const other = connect(`${base}/stream/other`);
+  const wrong = connect(`${base}/ingest/e2e`, {
+    Authorization: "Bearer wrong",
+  });
+  assert.equal((await once(wrong.ws, "close"))[0], 4401);
+  const ingest = connect(`${base}/ingest/e2e`, {
+    Authorization: "Bearer fixture-ingest-token",
+  });
+  await until(
+    () =>
+      ingest.got.some((m) => m.channel === "ready") &&
+      a.last() &&
+      b.last() &&
+      other.last(),
+  );
+  const secret = "sk-" + "E2EtestKEY".repeat(3);
+  a.send("chat", { text: `hello ${secret}` });
+  a.send("coprompt", { text: "Add rain physics" });
+  a.send("build_succeeded", { payload: { label: "Viewer cannot send this" } });
+  ingest.ws.send("null");
+  ingest.send("prompt", {
+    payload: {
+      text: `Update the rain UI, never expose ${secret}`,
+      model: `Fixture ${secret}`,
+    },
+  });
+  ingest.send("diff", {
+    payload: {
+      file: `src/demo.ts ${secret}`,
+      patch: `+ const value = '${secret}';`,
+    },
+  });
+  ingest.send("status", { payload: "Running Build" });
+  ingest.send("build_succeeded", { payload: { label: "Unit checks passed" } });
+  const [suggestion] = (
+    await until(() => b.last()?.coPrompts.length && b.last())
+  ).coPrompts;
+  b.send("vote", { id: suggestion.id });
+  b.send("vote", { id: suggestion.id });
+  const state = await until(() => {
+    const current = b.last();
+    return (
+      current?.chat.length === 1 &&
+      current.diffs.length === 1 &&
+      current.chapters.length === 2 &&
+      current.coPrompts[0]?.votes === 2 &&
+      current.status === "Running Build" &&
+      current
+    );
+  });
+  assert.equal(state.coPrompts[0].votedByMe, true);
+  assert.equal(state.diffs[0].added, 1);
+  assert.deepEqual(
+    state.chapters.map((x) => x.kind),
+    ["prompt_submitted", "build_succeeded"],
+  );
+  assert.equal(state.chapters[1].label, "Unit checks passed");
+  assert.ok(!JSON.stringify(state).includes(secret));
+  assert.ok(state.prompts[0].text.includes("[REDACTED]"));
+  assert.ok(state.chat[0].text.includes("[REDACTED]"));
+  assert.equal(other.last().chat.length, 0);
+  assert.equal(other.last().chapters.length, 0);
+  const late = connect(`${base}/stream/e2e`);
+  await until(() => late.last()?.chat.length === 1);
+  assert.equal(late.last().chapters.length, 2);
+  ingest.ws.close();
+  await until(() => late.last()?.startedAt === null);
+  console.log(
+    "PASS: authorization, room isolation, real chat + suggestions, duplicate vote rejection, redacted prompt/diff metadata and content, status, chapters, reconnect history, publisher stop",
+  );
+} finally {
+  for (const ws of clients) ws.terminate();
+  server.kill();
+}

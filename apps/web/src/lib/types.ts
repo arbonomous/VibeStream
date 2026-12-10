@@ -41,4 +41,12 @@ export interface CoPrompt {
   votedByMe?: boolean;
 }
 
-export type AgentStatus = "Agent Thinking" | "Applying Diff" | "Running Build" | "Manual Edit";
+export type AgentStatus =
+  "Agent Thinking" | "Applying Diff" | "Running Build" | "Manual Edit";
+
+export interface Chapter {
+  id: string;
+  kind: "prompt_submitted" | "build_succeeded";
+  label: string;
+  offsetSeconds: number;
+}

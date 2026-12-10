@@ -1,4 +1,10 @@
-import type { StreamSummary, PromptFeedItem, DiffHunk, CoPrompt } from "./types";
+import type {
+  StreamSummary,
+  PromptFeedItem,
+  DiffHunk,
+  CoPrompt,
+  Chapter,
+} from "./types";
 
 /**
  * Demo data, clearly simulated. Served when DATABASE_URL / the realtime
@@ -63,25 +69,49 @@ export const DEMO_DIFFS: DiffHunk[] = [
     file: "src/flight.ts",
     added: 24,
     removed: 3,
-    patch: "+ const wind = useWind();\n+ velocity.x += wind.speed * dt;\n- velocity.x += 0;",
+    patch:
+      "+ const wind = useWind();\n+ velocity.x += wind.speed * dt;\n- velocity.x += 0;",
   },
 ];
 
 export const DEMO_COPROMPTS: CoPrompt[] = [
-  { id: "cp1", text: "Make the basket chains react when the disc hits", author: "viewer_jane", votes: 14 },
-  { id: "cp2", text: "Add a replay of the best throw at the end", author: "putt_pirate", votes: 9 },
-  { id: "cp3", text: "Show FPS in the corner for nerds", author: "gl_fps", votes: 3 },
+  {
+    id: "cp1",
+    text: "Make the basket chains react when the disc hits",
+    author: "viewer_jane",
+    votes: 14,
+  },
+  {
+    id: "cp2",
+    text: "Add a replay of the best throw at the end",
+    author: "putt_pirate",
+    votes: 9,
+  },
+  {
+    id: "cp3",
+    text: "Show FPS in the corner for nerds",
+    author: "gl_fps",
+    votes: 3,
+  },
 ];
 
-export interface VodChapter {
-  id: string;
-  kind: "prompt_submitted" | "build_succeeded";
-  label: string;
-  offsetSeconds: number;
-}
-
-export const DEMO_CHAPTERS: VodChapter[] = [
-  { id: "ch1", kind: "prompt_submitted", label: "Prompt: add wind slider", offsetSeconds: 184 },
-  { id: "ch2", kind: "build_succeeded", label: "Build passed (physics update)", offsetSeconds: 411 },
-  { id: "ch3", kind: "prompt_submitted", label: "Prompt: basket chain reaction", offsetSeconds: 960 },
+export const DEMO_CHAPTERS: Chapter[] = [
+  {
+    id: "ch1",
+    kind: "prompt_submitted",
+    label: "Prompt: add wind slider",
+    offsetSeconds: 184,
+  },
+  {
+    id: "ch2",
+    kind: "build_succeeded",
+    label: "Build passed (physics update)",
+    offsetSeconds: 411,
+  },
+  {
+    id: "ch3",
+    kind: "prompt_submitted",
+    label: "Prompt: basket chain reaction",
+    offsetSeconds: 960,
+  },
 ];

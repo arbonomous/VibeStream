@@ -1,69 +1,105 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { ChatMessage, CoPrompt, DiffHunk, PromptFeedItem, AgentStatus } from "./types";
+import type {
+  ChatMessage,
+  CoPrompt,
+  DiffHunk,
+  PromptFeedItem,
+  AgentStatus,
+  Chapter,
+} from "./types";
 
-/**
- * Client for apps/realtime (WebSocket). Message envelope:
- *   { channel: "chat" | "coprompt" | "diff" | "prompt" | "status", ...payload }
- * When the socket is unreachable the hook reports `connected: false` and the
- * UI keeps showing its demo data with a "simulated" label.
- */
-export interface RealtimeState {
-  connected: boolean;
+type RoomState = {
   chat: ChatMessage[];
   coPrompts: CoPrompt[];
   diffs: DiffHunk[];
   prompts: PromptFeedItem[];
-  status: AgentStatus;
-}
+  chapters: Chapter[];
+  status: AgentStatus | null;
+  startedAt: number | null;
+};
+const empty: RoomState = {
+  chat: [],
+  coPrompts: [],
+  diffs: [],
+  prompts: [],
+  chapters: [],
+  status: null,
+  startedAt: null,
+};
 
-export function useRealtime(streamSlug: string, fallback: Omit<RealtimeState, "connected">) {
-  const [state, setState] = useState<RealtimeState>({ connected: false, ...fallback });
-  const wsRef = useRef<WebSocket | null>(null);
-
+export function useRealtime(slug: string, demo: boolean) {
+  const [view, setView] = useState<{
+    slug: string;
+    connected: boolean;
+    room: RoomState;
+  }>({ slug, connected: false, room: empty });
+  const socket = useRef<WebSocket | null>(null);
   useEffect(() => {
-    const base = process.env.NEXT_PUBLIC_REALTIME_URL ?? "ws://localhost:8787"; // dev default; env wins
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(`${base}/stream/${streamSlug}`);
-    } catch {
-      return;
-    }
-    wsRef.current = ws;
-    ws.onopen = () => setState((s) => ({ ...s, connected: true }));
-    ws.onclose = () => setState((s) => ({ ...s, connected: false }));
-    ws.onerror = () => ws.close();
-    ws.onmessage = (ev) => {
+    if (demo) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let delay = 500;
+    const base = (
+      process.env.NEXT_PUBLIC_REALTIME_URL ?? "ws://localhost:8787"
+    ).replace(/\/$/, "");
+    function connect() {
+      let ws: WebSocket;
       try {
-        const msg = JSON.parse(ev.data as string);
-        setState((s) => {
-          switch (msg.channel) {
-            case "chat":
-              return { ...s, chat: [...s.chat.slice(-99), msg.message as ChatMessage] };
-            case "coprompts":
-              return { ...s, coPrompts: msg.coPrompts as CoPrompt[] };
-            case "diff":
-              return { ...s, diffs: [...s.diffs.slice(-49), msg.diff as DiffHunk] };
-            case "prompt":
-              return { ...s, prompts: [...s.prompts.slice(-49), msg.prompt as PromptFeedItem] };
-            case "status":
-              return { ...s, status: msg.status as AgentStatus };
-            default:
-              return s;
-          }
-        });
+        ws = new WebSocket(`${base}/stream/${slug}`);
       } catch {
-        /* ignore malformed frames */
+        return;
       }
+      socket.current = ws;
+      ws.onmessage = (event) => {
+        if (disposed) return;
+        try {
+          const message = JSON.parse(event.data);
+          if (
+            message.channel !== "snapshot" ||
+            !Array.isArray(message.chat) ||
+            !Array.isArray(message.chapters)
+          )
+            return;
+          delay = 500;
+          setView({ slug, connected: true, room: message });
+        } catch {
+          /* A malformed message does not replace the last snapshot. */
+        }
+      };
+      ws.onclose = () => {
+        if (disposed) return;
+        setView((v) =>
+          v.slug === slug
+            ? { ...v, connected: false }
+            : { slug, connected: false, room: empty },
+        );
+        timer = setTimeout(connect, delay);
+        delay = Math.min(15_000, delay * 2);
+      };
+    }
+    connect();
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      socket.current?.close();
+      socket.current = null;
     };
-    return () => ws.close();
-  }, [streamSlug]);
-
+  }, [slug, demo]);
   function send(payload: unknown) {
-    const ws = wsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+    if (
+      view.slug !== slug ||
+      !view.connected ||
+      socket.current?.readyState !== WebSocket.OPEN
+    )
+      return false;
+    socket.current.send(JSON.stringify(payload));
+    return true;
   }
-
-  return { state, send };
+  return {
+    room: view.slug === slug ? view.room : empty,
+    connected: view.slug === slug && view.connected,
+    send,
+  };
 }

@@ -1,0 +1,9 @@
+[package]
+name = "vibestream-ocr-test"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+regex = "1"

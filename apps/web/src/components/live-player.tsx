@@ -1,55 +1,87 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LiveKitRoom, VideoConference } from "@livekit/components-react";
+import { LiveKitRoom, useTracks, VideoTrack } from "@livekit/components-react";
+import { Track } from "livekit-client";
 import "@livekit/components-styles";
-import { ShieldBadge } from "./shield-badge";
 
-/**
- * LiveKit WebRTC player. Fetches a viewer token from /api/token and joins
- * the stream's room with sub-second latency. When LiveKit is not configured
- * (local dev without docker compose) it renders the offline state instead.
- */
-export function LivePlayer({ slug, shieldActive }: { slug: string; shieldActive: boolean }) {
-  const [token, setToken] = useState<string | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
-  const serverUrl = process.env.NEXT_PUBLIC_LIVEKIT_URL ?? "ws://localhost:7880"; // dev default; env wins
-
+export function LivePlayer({ slug }: { slug: string }) {
+  const [token, setToken] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const serverUrl =
+    process.env.NEXT_PUBLIC_LIVEKIT_URL ?? "ws://localhost:7880";
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     fetch("/api/token", {
       method: "POST",
+      signal: controller.signal,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ room: slug, identity: `viewer-${Math.random().toString(36).slice(2, 10)}` }),
+      body: JSON.stringify({ room: slug }),
     })
-      .then(async (r) => {
-        if (!r.ok) throw new Error(String(r.status));
-        return r.json();
+      .then(async (response) => {
+        if (!response.ok) throw new Error("token unavailable");
+        const data = await response.json();
+        if (!controller.signal.aborted) setToken(data.token);
       })
-      .then((d) => !cancelled && setToken(d.token))
-      .catch(() => !cancelled && setUnavailable(true));
-    return () => {
-      cancelled = true;
-    };
-  }, [slug]);
-
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [slug, attempt]);
   return (
-    <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-edge bg-black">
-      <div className="absolute left-3 top-3 z-10">
-        <ShieldBadge active={shieldActive && !unavailable} />
-      </div>
-      {token && serverUrl && !unavailable ? (
-        <LiveKitRoom token={token} serverUrl={serverUrl} connect audio={false} video={false} data-lk-theme="default" className="h-full w-full">
-          <VideoConference />
+    <div className="aspect-video w-full overflow-hidden rounded-lg border border-edge bg-black">
+      {failed ? (
+        <div className="grid h-full content-center justify-items-center gap-3 text-sm text-zinc-400">
+          <p>Video connection unavailable.</p>
+          <button
+            className="rounded border border-edge px-3 py-1 text-zinc-200"
+            onClick={() => {
+              setToken(undefined);
+              setFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Reconnect
+          </button>
+        </div>
+      ) : token ? (
+        <LiveKitRoom
+          token={token}
+          serverUrl={serverUrl}
+          connect
+          audio={false}
+          video={false}
+          onError={() => setFailed(true)}
+          onDisconnected={() => setFailed(true)}
+          data-lk-theme="default"
+          className="h-full w-full"
+        >
+          <Screen />
         </LiveKitRoom>
       ) : (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-500">
-          <p className="text-sm">
-            {unavailable ? "Stream offline - LiveKit is not running (start it with docker compose up)." : "Connecting..."}
-          </p>
-          <p className="font-mono text-xs text-zinc-600">demo preview - no live media</p>
-        </div>
+        <p className="grid h-full place-items-center text-sm text-zinc-400">
+          Connecting to video…
+        </p>
       )}
     </div>
+  );
+}
+
+function Screen() {
+  const [screen] = useTracks([Track.Source.ScreenShare], {
+    onlySubscribed: true,
+  });
+  return screen ? (
+    <div className="relative h-full w-full">
+      <VideoTrack trackRef={screen} className="h-full w-full object-contain" />
+      <span className="absolute left-3 top-3 rounded bg-red-950 px-2 py-1 text-xs font-semibold text-red-100">
+        LIVE
+      </span>
+    </div>
+  ) : (
+    <p className="grid h-full place-items-center text-sm text-zinc-400">
+      Waiting for the broadcaster
+    </p>
   );
 }

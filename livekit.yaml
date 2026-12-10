@@ -8,8 +8,8 @@ rtc:
   port_range_start: 50000
   port_range_end: 50060
   use_external_ip: false
-  node_ip: 127.0.0.1
+  node_ip: 127.0.0.1 # for localhost; pass browser-reachable IP in isolated CI
 keys:
-  devkey: secret
+  devkey: vibestream-local-dev-only-not-for-exposure
 logging:
   level: info

@@ -1,129 +1,303 @@
 import { createServer } from "node:http";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
 import { scrubText } from "@vibestream/redaction-core";
 
-/**
- * VibeStream realtime hub: one WebSocket room per stream slug carrying chat,
- * co-prompt voting, scrubbed diff ticker, prompt feed and agent status.
- *
- * Everything inbound is scrubbed with @vibestream/redaction-core before it is
- * stored or rebroadcast, so a secret can never fan out to viewers even if a
- * broadcaster-side filter is bypassed.
- *
- * State is in-memory for local dev. Redis (REDIS_URL) is the intended
- * backing store for rate limits and voting queues in production; see
- * docker-compose.yml and README "Scaling".
- */
-
-interface Client { ws: WebSocket; room: string; user: string }
-interface CoPrompt { id: string; text: string; author: string; votes: number }
-
-const rooms = new Map<string, Set<Client>>();
-const coPromptsByRoom = new Map<string, CoPrompt[]>();
-const PORT = Number(process.env.PORT ?? 8787);
+const MAX_ROOMS = 200;
+const RETAIN_MS = 60 * 60 * 1000;
+const STATUSES = [
+  "Agent Thinking",
+  "Applying Diff",
+  "Running Build",
+  "Manual Edit",
+] as const;
+type Status = (typeof STATUSES)[number];
+type Chat = { id: string; user: string; text: string; at: string };
+type Suggestion = {
+  id: string;
+  text: string;
+  author: string;
+  voters: Set<string>;
+};
+type Prompt = { id: string; at: string; model: string; text: string };
+type Diff = {
+  id: string;
+  at: string;
+  file: string;
+  added: number;
+  removed: number;
+  patch: string;
+};
+type Chapter = {
+  id: string;
+  kind: "prompt_submitted" | "build_succeeded";
+  label: string;
+  offsetSeconds: number;
+};
+type Room = {
+  viewers: Map<WebSocket, string>;
+  broadcaster: WebSocket | null;
+  started: number | null;
+  touched: number;
+  chat: Chat[];
+  coPrompts: Suggestion[];
+  prompts: Prompt[];
+  diffs: Diff[];
+  chapters: Chapter[];
+  status: Status | null;
+};
+const rooms = new Map<string, Room>();
+const port = Number(process.env.PORT ?? 8787);
+const host = process.env.REALTIME_HOST ?? "127.0.0.1";
+const expected =
+  process.env.INGEST_TOKEN ?? (host === "127.0.0.1" ? "dev-ingest-token" : "");
+if (!expected || (host !== "127.0.0.1" && expected.length < 24)) {
+  throw new Error(
+    "Set a private INGEST_TOKEN of at least 24 characters for non-loopback use",
+  );
+}
+const allowedOrigins = new Set(
+  (
+    process.env.REALTIME_ORIGINS ??
+    "http://localhost:3000,http://127.0.0.1:3000"
+  )
+    .split(",")
+    .map((s) => s.trim()),
+);
 
 const server = createServer((req, res) => {
-  if (req.url === "/healthz") {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ ok: true, rooms: rooms.size }));
+  if (req.method === "GET" && req.url === "/healthz") {
+    res
+      .writeHead(200, { "content-type": "application/json" })
+      .end(JSON.stringify({ ok: true }));
     return;
   }
   res.writeHead(404).end();
 });
+const wss = new WebSocketServer({ server, maxPayload: 16 * 1024 });
 
-const wss = new WebSocketServer({ server });
-
-const INGEST_TOKEN = process.env.INGEST_TOKEN ?? "dev-ingest-token";
-
-wss.on("connection", (ws, req) => {
-  const url = new URL(req.url ?? "", "http://localhost");
-  const pathname = url.pathname;
-  // Broadcaster telemetry ingest: /ingest/:slug?token=...
-  const ingest = /^\/ingest\/([a-z0-9-]+)$/i.exec(pathname);
-  if (ingest) {
-    if (url.searchParams.get("token") !== INGEST_TOKEN) {
-      ws.close(4401, "bad ingest token");
-      return;
-    }
-    const room = ingest[1]!;
-    ws.on("message", (raw) => {
-      let msg: { channel?: string; payload?: unknown };
-      try {
-        msg = JSON.parse(String(raw));
-      } catch {
-        return;
-      }
-      // Re-scrub every telemetry payload before it reaches viewers.
-      const clean = JSON.parse(scrubText(JSON.stringify(msg.payload ?? {})).text);
-      if (msg.channel === "diff") broadcast(room, { channel: "diff", diff: clean });
-      else if (msg.channel === "prompt") broadcast(room, { channel: "prompt", prompt: clean });
-      else if (msg.channel === "status") broadcast(room, { channel: "status", status: clean });
-    });
+function clean(value: unknown, max: number) {
+  return typeof value === "string"
+    ? scrubText(value).text.trim().slice(0, max)
+    : "";
+}
+function append<T>(items: T[], value: T, limit: number) {
+  items.push(value);
+  if (items.length > limit) items.shift();
+}
+function send(ws: WebSocket, value: unknown) {
+  if (ws.readyState !== WebSocket.OPEN) return;
+  if (ws.bufferedAmount > 512 * 1024) {
+    ws.terminate();
     return;
   }
+  ws.send(JSON.stringify(value));
+}
+function snapshot(room: Room) {
+  room.touched = Date.now();
+  for (const [ws, user] of room.viewers)
+    send(ws, {
+      channel: "snapshot",
+      chat: room.chat,
+      prompts: room.prompts,
+      diffs: room.diffs,
+      chapters: room.chapters,
+      status: room.status,
+      startedAt: room.started,
+      coPrompts: room.coPrompts.map(({ voters, ...entry }) => ({
+        ...entry,
+        votes: voters.size,
+        votedByMe: voters.has(user),
+      })),
+    });
+}
 
-  const match = /^\/stream\/([a-z0-9-]+)$/i.exec(pathname);
+wss.on("connection", (ws, req) => {
+  ws.on("error", () => {
+    /* close handler removes the connection */
+  });
+  const match = /^\/(stream|ingest)\/([a-z0-9][a-z0-9-]{0,63})$/.exec(
+    req.url ?? "",
+  );
   if (!match) {
     ws.close(4404, "unknown room");
     return;
   }
-  const room = match[1]!;
-  const client: Client = { ws, room, user: `viewer-${Math.random().toString(36).slice(2, 8)}` };
-  let clients = rooms.get(room);
-  if (!clients) rooms.set(room, (clients = new Set()));
-  clients.add(client);
-  send(client, { channel: "coprompts", coPrompts: coPromptsByRoom.get(room) ?? [] });
-
-  ws.on("message", (raw) => {
-    let msg: { channel?: string; text?: string; id?: string };
+  const ingest = match[1] === "ingest";
+  const slug = match[2]!;
+  if (ingest) {
+    const token = Buffer.from(req.headers.authorization ?? "");
+    const auth = Buffer.from(`Bearer ${expected}`);
+    if (token.length !== auth.length || !timingSafeEqual(token, auth)) {
+      ws.close(4401, "unauthorized");
+      return;
+    }
+  } else if (req.headers.origin && !allowedOrigins.has(req.headers.origin)) {
+    ws.close(4403, "origin not allowed");
+    return;
+  }
+  let room = rooms.get(slug);
+  if (!room) {
+    if (rooms.size >= MAX_ROOMS) {
+      ws.close(4429, "room limit");
+      return;
+    }
+    rooms.set(
+      slug,
+      (room = {
+        viewers: new Map(),
+        broadcaster: null,
+        started: null,
+        touched: Date.now(),
+        chat: [],
+        coPrompts: [],
+        prompts: [],
+        diffs: [],
+        chapters: [],
+        status: null,
+      }),
+    );
+  }
+  const active = room;
+  const user = `viewer-${randomUUID().slice(0, 8)}`;
+  if (ingest) {
+    if (active.broadcaster) {
+      ws.close(4409, "broadcaster already connected");
+      return;
+    }
+    active.broadcaster = ws;
+    active.started = Date.now();
+    active.chapters = [];
+    active.prompts = [];
+    active.diffs = [];
+    active.status = null;
+    send(ws, { channel: "ready" });
+  } else {
+    if (active.viewers.size >= 100) {
+      ws.close(4429, "viewer limit");
+      return;
+    }
+    active.viewers.set(ws, user);
+  }
+  snapshot(active);
+  let nextWindow = 0;
+  let messages = 0;
+  ws.on("message", (raw, binary) => {
+    if (binary) return;
+    const now = Date.now();
+    if (now >= nextWindow) {
+      nextWindow = now + 5000;
+      messages = 0;
+    }
+    if (++messages > 12) {
+      ws.close(4429, "message limit");
+      return;
+    }
+    let msg;
     try {
       msg = JSON.parse(String(raw));
     } catch {
       return;
     }
-    if (msg.channel === "chat" && typeof msg.text === "string") {
-      const clean = scrubText(msg.text).text.slice(0, 500);
-      if (!clean.trim()) return;
-      broadcast(room, {
-        channel: "chat",
-        message: { id: crypto.randomUUID(), user: client.user, text: clean, at: new Date().toISOString() },
-      });
-    } else if (msg.channel === "coprompt" && typeof msg.text === "string") {
-      const clean = scrubText(msg.text).text.slice(0, 280);
-      if (!clean.trim()) return;
-      const list = coPromptsByRoom.get(room) ?? [];
-      list.push({ id: crypto.randomUUID(), text: clean, author: client.user, votes: 1 });
-      coPromptsByRoom.set(room, list);
-      broadcast(room, { channel: "coprompts", coPrompts: list });
+    if (!msg || typeof msg !== "object") return;
+    const id = randomUUID();
+    const at = new Date(now).toISOString();
+    if (ingest) {
+      const payload = msg.payload;
+      const mark = (kind: Chapter["kind"], label: string) =>
+        append(
+          active.chapters,
+          {
+            id,
+            kind,
+            label,
+            offsetSeconds: Math.max(
+              0,
+              Math.floor((now - (active.started ?? now)) / 1000),
+            ),
+          },
+          50,
+        );
+      if (msg.channel === "prompt" && clean(payload?.text, 1600)) {
+        const text = clean(payload.text, 1600);
+        append(
+          active.prompts,
+          { id, at, text, model: clean(payload.model, 40) || "Shared prompt" },
+          50,
+        );
+        mark("prompt_submitted", `Prompt: ${text.slice(0, 72)}`);
+      } else if (msg.channel === "diff" && clean(payload?.patch, 2500)) {
+        const patch = clean(payload.patch, 2500);
+        const lines = patch.split("\n");
+        append(
+          active.diffs,
+          {
+            id,
+            at,
+            patch,
+            file: clean(payload.file, 120) || "Shared diff",
+            added: lines.filter((line) => /^\+(?!\+\+)/.test(line)).length,
+            removed: lines.filter((line) => /^-(?!--)/.test(line)).length,
+          },
+          30,
+        );
+      } else if (msg.channel === "status" && STATUSES.includes(payload)) {
+        active.status = payload;
+      } else if (msg.channel === "build_succeeded") {
+        mark("build_succeeded", clean(payload?.label, 90) || "Build passed");
+      } else return;
+    } else if (msg.channel === "chat" && clean(msg.text, 500)) {
+      append(active.chat, { id, user, text: clean(msg.text, 500), at }, 75);
+    } else if (msg.channel === "coprompt" && clean(msg.text, 280)) {
+      append(
+        active.coPrompts,
+        {
+          id,
+          text: clean(msg.text, 280),
+          author: user,
+          voters: new Set([user]),
+        },
+        30,
+      );
     } else if (msg.channel === "vote" && typeof msg.id === "string") {
-      const list = coPromptsByRoom.get(room) ?? [];
-      const target = list.find((p) => p.id === msg.id);
-      if (target) {
-        target.votes += 1;
-        broadcast(room, { channel: "coprompts", coPrompts: list });
-      }
-    }
-    // Broadcaster telemetry (diff/prompt/status) is ingested in Phase 4 by
-    // the desktop companion on /ingest with a per-stream token.
+      const target = active.coPrompts.find((p) => p.id === msg.id);
+      if (!target || target.voters.has(user) || target.voters.size >= 1000)
+        return;
+      target.voters.add(user);
+    } else return;
+    snapshot(active);
   });
-
   ws.on("close", () => {
-    clients!.delete(client);
-    if (clients!.size === 0) rooms.delete(room);
+    if (ingest) {
+      active.broadcaster = null;
+      active.started = null;
+      active.status = null;
+    } else active.viewers.delete(ws);
+    snapshot(active);
   });
 });
-
-function send(client: Client, payload: unknown) {
-  if (client.ws.readyState === WebSocket.OPEN) client.ws.send(JSON.stringify(payload));
-}
-
-function broadcast(room: string, payload: unknown) {
-  const data = JSON.stringify(payload);
-  for (const c of rooms.get(room) ?? []) {
-    if (c.ws.readyState === WebSocket.OPEN) c.ws.send(data);
+const alive = new WeakSet<WebSocket>();
+wss.on("connection", (ws) => {
+  alive.add(ws);
+  ws.on("pong", () => alive.add(ws));
+});
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.delete(ws)) ws.terminate();
+    else ws.ping();
   }
-}
-
-server.listen(PORT, () => {
-  console.log(`[realtime] listening on :${PORT}`);
+  for (const [slug, room] of rooms) {
+    if (
+      !room.broadcaster &&
+      !room.viewers.size &&
+      Date.now() - room.touched > RETAIN_MS
+    )
+      rooms.delete(slug);
+  }
+}, 30_000).unref();
+server.listen(port, host, () => {
+  const addr = server.address();
+  console.log(
+    `[realtime] listening on ${host}:${typeof addr === "object" && addr ? addr.port : port}`,
+  );
 });

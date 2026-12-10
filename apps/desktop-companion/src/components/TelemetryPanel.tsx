@@ -1,44 +1,167 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { scrubText } from "@vibestream/redaction-core";
+import { sendTelemetry } from "../lib/tauri";
 
-const STATUSES = ["Agent Thinking", "Applying Diff", "Running Build", "Manual Edit"] as const;
+const statuses = [
+  "Agent Thinking",
+  "Applying Diff",
+  "Running Build",
+  "Manual Edit",
+];
+const control: React.CSSProperties = {
+  padding: 7,
+  borderRadius: 6,
+  border: "1px solid #3f3f46",
+  background: "#09090b",
+  color: "#e4e4e7",
+};
 
-/** Telemetry sidecar preview: what gets sent to viewers, after scrubbing. */
-export function TelemetryPanel({ frozen }: { frozen: boolean }) {
-  const [prompt, setPrompt] = useState("Add wind physics to the disc, keep it user friendly");
-  const [status, setStatus] = useState<(typeof STATUSES)[number]>("Agent Thinking");
-  const scrubbed = useMemo(() => scrubText(prompt, { skipRules: ["email-address", "ipv4-address"] }).text, [prompt]);
+export function TelemetryPanel({ live }: { live: boolean }) {
+  const [kind, setKind] = useState<"prompt" | "diff" | "build_succeeded">(
+    "prompt",
+  );
+  const [text, setText] = useState("");
+  const [label, setLabel] = useState("");
+  const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState(false);
+  const cleanText = scrubText(text).text.trim();
+  const cleanLabel = scrubText(label).text.trim();
+
+  async function share(channel: string, data: unknown, reset = false) {
+    if (!live || pending) return;
+    setPending(true);
+    try {
+      await sendTelemetry(channel, data);
+      setNotice("Sent to the live connection.");
+      if (reset) {
+        setText("");
+        setLabel("");
+      }
+    } catch (e) {
+      setNotice(`Not sent: ${String(e)}`);
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
-    <section style={panel}>
-      <h2 style={h2}>Telemetry Sidecar</h2>
-      <p style={sub}>Prompt feed + status broadcast to the watch room. Secret tokens are replaced with [REDACTED] before sending.</p>
-      <label style={label}>
-        Current AI prompt (type a fake key like sk-... to watch it vanish)
-        <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} style={textarea} disabled={frozen} />
-      </label>
-      <div style={outRow}>
-        <span style={outLabel}>viewers see</span>
-        <code style={outCode}>{scrubbed}</code>
-      </div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
-        {STATUSES.map((s) => (
-          <button key={s} onClick={() => setStatus(s)} style={{ ...chip, ...(status === s ? chipOn : {}) }} disabled={frozen}>
-            {s}
+    <section
+      style={{
+        border: "1px solid #3f3f46",
+        borderRadius: 10,
+        background: "#18181b",
+        padding: 14,
+      }}
+    >
+      <h2 style={{ margin: "0 0 6px", fontSize: 15 }}>Share with the room</h2>
+      <p style={{ color: "#a1a1aa", margin: "0 0 10px", fontSize: 12 }}>
+        Nothing is collected from your editor or clipboard. Review the scrubbed
+        preview, then share only what you want viewers to see.
+      </p>
+      <form
+        style={{ display: "grid", gap: 8 }}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void share(
+            kind,
+            kind === "prompt"
+              ? { model: cleanLabel, text: cleanText }
+              : kind === "diff"
+                ? { file: cleanLabel, patch: cleanText }
+                : { label: cleanLabel },
+            true,
+          );
+        }}
+      >
+        <select
+          aria-label="What to share"
+          style={control}
+          value={kind}
+          onChange={(e) => {
+            setKind(e.target.value as typeof kind);
+            setText("");
+            setLabel("");
+            setNotice("");
+          }}
+        >
+          <option value="prompt">Prompt</option>
+          <option value="diff">Diff excerpt</option>
+          <option value="build_succeeded">Build passed</option>
+        </select>
+        <input
+          aria-label={
+            kind === "prompt"
+              ? "Model label"
+              : kind === "diff"
+                ? "File label"
+                : "Build label"
+          }
+          style={control}
+          value={label}
+          maxLength={kind === "prompt" ? 40 : 90}
+          onChange={(e) => setLabel(e.target.value)}
+          placeholder={
+            kind === "prompt"
+              ? "Model (optional)"
+              : kind === "diff"
+                ? "File (optional)"
+                : "Build label (optional)"
+          }
+        />
+        {kind !== "build_succeeded" && (
+          <textarea
+            aria-label="Text to share"
+            style={control}
+            rows={4}
+            maxLength={kind === "diff" ? 2500 : 1600}
+            placeholder="Paste only what you want to share"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        )}
+        <div
+          style={{
+            ...control,
+            fontSize: 12,
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+            maxHeight: 145,
+            overflow: "auto",
+          }}
+        >
+          {cleanLabel ||
+            (kind === "build_succeeded" ? "Build passed" : "Scrubbed preview")}
+          {cleanText && `\n${cleanText}`}
+        </div>
+        <button
+          style={control}
+          disabled={
+            !live || pending || (kind !== "build_succeeded" && !cleanText)
+          }
+        >
+          {live ? "Share with viewers" : "Go live to share"}
+        </button>
+      </form>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
+        {statuses.map((status) => (
+          <button
+            key={status}
+            style={{ ...control, fontSize: 11 }}
+            disabled={!live || pending}
+            onClick={() => share("status", status)}
+          >
+            {status}
           </button>
         ))}
       </div>
+      {notice && (
+        <p
+          role="status"
+          style={{ color: "#a1a1aa", fontSize: 12, marginBottom: 0 }}
+        >
+          {notice}
+        </p>
+      )}
     </section>
   );
 }
-
-const panel: React.CSSProperties = { border: "1px solid #27272a", borderRadius: 10, background: "#18181b", padding: 16 };
-const h2: React.CSSProperties = { margin: 0, fontSize: 15 };
-const sub: React.CSSProperties = { color: "#71717a", fontSize: 11, margin: "6px 0 12px" };
-const label: React.CSSProperties = { display: "grid", gap: 6, fontSize: 11, color: "#a1a1aa" };
-const textarea: React.CSSProperties = { background: "#09090b", border: "1px solid #27272a", borderRadius: 6, color: "#fafafa", fontFamily: "ui-monospace, Menlo, monospace", fontSize: 12, padding: 8, resize: "vertical" };
-const outRow: React.CSSProperties = { display: "flex", gap: 8, alignItems: "baseline", marginTop: 8 };
-const outLabel: React.CSSProperties = { fontSize: 10, color: "#10b981", textTransform: "uppercase", letterSpacing: 0.5 };
-const outCode: React.CSSProperties = { fontSize: 12, color: "#d4d4d8" };
-const chip: React.CSSProperties = { fontSize: 11, padding: "4px 10px", borderRadius: 999, border: "1px solid #27272a", background: "transparent", color: "#a1a1aa", cursor: "pointer" };
-const chipOn: React.CSSProperties = { borderColor: "#f59e0b", color: "#f59e0b", background: "#f59e0b1a" };

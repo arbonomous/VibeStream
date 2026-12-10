@@ -2,7 +2,7 @@
   "name": "vibestream",
   "version": "0.1.0",
   "private": true,
-  "description": "VibeStream - live streaming for AI-native developers, with a client-side zero-leak privacy shield.",
+  "description": "VibeStream - live streaming for AI-native developers, with local window capture and OCR masking.",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -10,14 +10,20 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "dev:web": "npm run dev --workspace apps/web",
+    "dev:web": "VS_LOCAL_DEV=1 npm run dev --workspace apps/web -- --hostname 127.0.0.1",
     "dev:realtime": "npm run dev --workspace apps/realtime",
     "dev:desktop": "npm run dev --workspace apps/desktop-companion",
     "compose:up": "docker compose up -d",
     "compose:down": "docker compose down",
-    "postinstall": "npm run build --workspace packages/redaction-core"
+    "postinstall": "npm run build --workspace packages/redaction-core",
+    "test:realtime": "npm run build -w apps/realtime && node apps/realtime/scripts/e2e.mjs",
+    "build:mac": "bash scripts/build-mac-dmg.sh",
+    "test:watch": "node scripts/watch-e2e.cjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.2"
   }
 }

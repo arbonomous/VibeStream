@@ -1,0 +1,69 @@
+//! Isolated Linux window smoke test, not a macOS or Cursor test.
+#[path = "../../../apps/desktop-companion/src-tauri/src/capture.rs"]
+mod capture;
+#[path = "../../../apps/desktop-companion/src-tauri/src/ocr.rs"]
+mod ocr;
+#[path = "../../../apps/desktop-companion/src-tauri/src/redact.rs"]
+mod redact;
+
+use base64::Engine;
+use std::time::{Duration, Instant};
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    assert_eq!(
+        args.len(),
+        3,
+        "pass selected title, nonselected title, and output PNG path"
+    );
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let selected = loop {
+        let windows = capture::enumerate_native();
+        if let Some(target) = windows.iter().find(|w| w.title.starts_with(&args[0])) {
+            if windows.iter().any(|w| w.title.starts_with(&args[1])) {
+                assert!(
+                    !target.allowlisted,
+                    "capture inventory must not mark a window allowed"
+                );
+                break target.id.clone();
+            }
+        }
+        assert!(
+            Instant::now() < deadline,
+            "both synthetic windows must be present"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let frame = capture::capture_window_png(&selected)
+        .expect("only the selected fixture window should be scanned");
+    assert!(frame.redacted && frame.boxes >= 1);
+    assert_eq!(frame.window_id, selected);
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(frame.png_base64)
+        .unwrap();
+    let img = image::load_from_memory(&png).unwrap();
+    assert_eq!((img.width(), img.height()), (frame.width, frame.height));
+    let png = img.into_rgb8();
+    let foreign_pixels = png
+        .pixels()
+        .filter(|p| p[0] > 215 && p[1] < 50 && (55..120).contains(&p[2]))
+        .count();
+    assert!(
+        foreign_pixels < 20,
+        "the second window's marker background must not appear"
+    );
+    assert!(
+        capture::capture_window_png("0:0").is_err(),
+        "a missing window must never produce a frame"
+    );
+    #[cfg(target_os = "linux")]
+    {
+        std::env::set_var("VS_OCR_BIN", "/nonexistent/vibestream-ocr-smoke-test");
+        assert!(
+            capture::capture_window_png(&selected).is_err(),
+            "unavailable OCR must never return a frame"
+        );
+    }
+    png.save(&args[2]).unwrap();
+    println!("PASS: production window inventory, per-window X11 capture and OCR masking on a real isolated window");
+}
