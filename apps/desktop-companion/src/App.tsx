@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { RedactionPreviewMonitor } from "./components/RedactionPreviewMonitor";
 import { AllowlistPanel, type AllowWindow } from "./components/AllowlistPanel";
+import { Recording } from "./components/Recording";
 import { WorkspaceSharing } from "./components/WorkspaceSharing";
 import { Suggestions } from "./components/Suggestions";
 import { TelemetryPanel } from "./components/TelemetryPanel";
@@ -398,6 +399,7 @@ export function App() {
           <TelemetryPanel live={status === "live" && !frozen} />
           <Suggestions live={status === "live" && !frozen} />
           <WorkspaceSharing live={status === "live" && !frozen} />
+          <Recording live={status === "live" && !frozen} />
         </div>
       </div>
       <p style={{ color: styles.dim, fontSize: 12, margin: 0 }}>

@@ -136,6 +136,7 @@ struct Session {
     ready: Arc<AtomicBool>,
     suggestions: Arc<std::sync::Mutex<serde_json::Value>>,
     workspace: Arc<std::sync::Mutex<String>>,
+    recording: Arc<std::sync::Mutex<String>>,
 }
 
 impl Drop for Session {
@@ -210,10 +211,16 @@ fn start_publish(
     let reader_suggestions = suggestions.clone();
     let workspace = Arc::new(std::sync::Mutex::new(String::from("off")));
     let reader_workspace = workspace.clone();
+    let recording = Arc::new(std::sync::Mutex::new(String::from("off")));
+    let reader_recording = recording.clone();
     std::thread::spawn(move || {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             if line == "VIDEO_READY" {
                 reader_ready.store(true, Ordering::SeqCst);
+            } else if let Some(status) = line.strip_prefix("RECORDING ") {
+                if matches!(status, "active" | "finalizing" | "saved" | "failed") {
+                    *reader_recording.lock().unwrap() = status.to_string();
+                }
             } else if let Some(status) = line.strip_prefix("SIDECAR ") {
                 if matches!(status, "active" | "off" | "rejected" | "starting") {
                     *reader_workspace.lock().unwrap() = status.to_string();
@@ -237,6 +244,7 @@ fn start_publish(
         ready,
         suggestions,
         workspace,
+        recording,
     });
     let shield = Arc::clone(shield.inner());
     std::thread::spawn(move || {
@@ -309,6 +317,8 @@ async fn send_telemetry(
             | "accept_coprompt"
             | "workspace_start"
             | "workspace_stop"
+            | "recording_start"
+            | "recording_stop"
     ) {
         return Err("Unsupported telemetry type".into());
     }
@@ -331,6 +341,14 @@ async fn send_telemetry(
     })
     .await
     .map_err(|e| format!("Telemetry worker: {e}"))?
+}
+
+#[tauri::command]
+fn recording_status(state: tauri::State<'_, Arc<PublishState>>) -> String {
+    let slot = state.session.lock().unwrap();
+    slot.as_ref()
+        .map(|s| s.recording.lock().unwrap().clone())
+        .unwrap_or_else(|| "off".into())
 }
 
 #[tauri::command]
@@ -376,6 +394,7 @@ fn main() {
             send_telemetry,
             room_suggestions,
             workspace_status,
+            recording_status,
             shield_status,
             set_allowlist,
             set_panic,

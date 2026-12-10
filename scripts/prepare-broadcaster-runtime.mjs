@@ -63,6 +63,10 @@ try {
     join(tauri, "workspace-sidecar.mjs"),
     join(runtime, "workspace-sidecar.mjs"),
   );
+  copyFileSync(
+    join(tauri, "replay-recorder.mjs"),
+    join(runtime, "replay-recorder.mjs"),
+  );
   const modules = join(stage, "node_modules");
   cpSync(modules, join(runtime, "node_modules"), {
     recursive: true,

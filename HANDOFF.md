@@ -23,10 +23,14 @@ Private room access was tested in two browsers and at the video token endpoint. 
 
 ## Milestone 4: reviewed downloads and seekable replay
 
-A registered private room can serve a host-reviewed local ZIP and an already-reviewed MP4 from a dedicated server directory. The browser verified that a wrong or missing code cannot mint download URLs, an invalid URL is denied, real ZIP download works, and clicking a chapter actually seeks the replay. These tests used only a generated ZIP and synthetic four-second video. Automatic recording, importing chapter times automatically into the replay, and a broadcaster upload UI are not implemented.
+A registered private room can serve a host-reviewed local ZIP and an already-reviewed MP4 from a dedicated server directory. The browser verified that a wrong or missing code cannot mint download URLs, an invalid URL is denied, real ZIP download works, and clicking a chapter actually seeks the replay. These tests used only a generated ZIP and synthetic four-second video. The host still reviews and stages the files; there is no upload UI.
+
+## Milestone 5: local post-scan recording
+
+The live Node publisher created an opt-in local MP4 draft from its supplied, already-scanned video frames, alongside generated chapter offsets for shared prompt and successful build events. The isolated test used two real LiveKit browser viewers and verified the draft was not created before opt-in, it appeared after the explicit save command, and both chapter offsets were within the resulting media. FFmpeg must be installed locally. Use `VS_TEST_RECORDING=1` on the documented watch integration test; set `VS_TEST_MASKED_OUTPUT` to the generated masked fixture for `npm run test:recording`. Stop and save the recording before stopping the broadcast. On abrupt native termination a partial file may remain but is not staged or finalized. The Mac app recording control and its FFmpeg executable discovery have not been tested on-device.
 
 ## Still to build against the original specification
 
-- Opt-in recording of only the post-redaction video, automatic durable chapter persistence and replay association, and a native workspace focus guard. Reviewed-file playback and download delivery work separately.
+- Server-side durable stream and VOD chapter persistence and a native workspace focus guard. Reviewed replay chapter offsets already persist alongside local MP4s.
 - Native global panic/clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter, and persisted stream metadata/Redis live-state work. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

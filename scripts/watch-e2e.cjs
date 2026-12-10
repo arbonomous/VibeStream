@@ -2,7 +2,15 @@ const { chromium } = require("playwright-core");
 const { spawn } = require("node:child_process");
 const { PNG } = require("pngjs");
 const assert = require("node:assert/strict");
-const { readFileSync, mkdirSync } = require("node:fs");
+const {
+  readFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} = require("node:fs");
+const { tmpdir } = require("node:os");
+const { execFileSync } = require("node:child_process");
 const { join, resolve } = require("node:path");
 const opts = {
   executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome",
@@ -13,6 +21,10 @@ const opts = {
 (async () => {
   const browser = await chromium.launch(opts);
   let helper;
+  const recording =
+    process.env.VS_TEST_RECORDING === "1"
+      ? mkdtempSync(join(tmpdir(), "vs-rec-e2e-"))
+      : null;
   const screenshots = process.env.VS_TEST_SCREENSHOTS;
   if (screenshots) mkdirSync(screenshots, { recursive: true });
   try {
@@ -60,6 +72,19 @@ const opts = {
     const y = Number(process.env.VS_TEST_MASK_Y ?? 106);
     const pixelFrame =
       JSON.stringify({ png: masked.toString("base64") }) + "\n";
+    let helperLog = "";
+    helper.stdout.on("data", (data) => {
+      helperLog += data.toString();
+    });
+    const waitLog = async (needle) => {
+      for (let i = 0; i < 80; i++) {
+        if (helperLog.includes(needle)) return;
+        await new Promise((r) => setTimeout(r, 200));
+      }
+      throw new Error(`Helper did not report ${needle}: ${helperLog}`);
+    };
+    const message = (channel, payload) =>
+      helper.stdin.write(JSON.stringify({ channel, payload }) + "\n");
     const ready = new Promise((resolve, reject) => {
       helper.stdout.on("data", (part) => {
         if (String(part).includes("VIDEO_READY")) resolve();
@@ -71,6 +96,13 @@ const opts = {
     await ready;
     const trackFrames = setInterval(() => helper.stdin.write(pixelFrame), 500);
     try {
+      if (recording) {
+        assert.deepEqual(readdirSync(recording), []);
+        assert.ok(!helperLog.includes("RECORDING "));
+        message("recording_start", { directory: recording });
+        await waitLog("RECORDING active");
+        await new Promise((r) => setTimeout(r, 1300));
+      }
       helper.stdin.write(
         JSON.stringify({
           channel: "prompt",
@@ -102,6 +134,54 @@ const opts = {
           .waitFor();
         await p.waitForFunction(
           () => document.querySelector("video")?.readyState >= 2,
+        );
+      }
+      if (recording) {
+        await new Promise((r) => setTimeout(r, 1250));
+        message("recording_stop", {});
+        await waitLog("RECORDING saved");
+        const drafts = readdirSync(recording);
+        assert.equal(drafts.length, 1);
+        const dir = join(recording, drafts[0]);
+        const chapters = JSON.parse(
+          readFileSync(join(dir, "chapters.json"), "utf8"),
+        );
+        assert.deepEqual(
+          chapters.map((item) => item.kind),
+          ["prompt_submitted", "build_succeeded"],
+        );
+        const output = execFileSync(
+          "ffprobe",
+          [
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "csv=p=0",
+            join(dir, "replay.mp4"),
+          ],
+          { encoding: "utf8" },
+        );
+        assert.ok(
+          Number(output) > 1 &&
+            chapters.every(
+              (c) => c.offsetSeconds >= 0 && c.offsetSeconds < Number(output),
+            ),
+        );
+        if (screenshots)
+          execFileSync("ffmpeg", [
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            join(dir, "replay.mp4"),
+            "-frames:v",
+            "1",
+            join(screenshots, "vibestream-recorded-masked.png"),
+          ]);
+        console.log(
+          "PASS: LiveKit publisher opt-in and explicit stop yielded private MP4 with prompt and build chapters inside replay duration",
         );
       }
       const media = await a
@@ -154,6 +234,7 @@ const opts = {
     );
   } finally {
     helper?.kill();
+    if (recording) rmSync(recording, { recursive: true, force: true });
     await browser.close();
   }
 })().catch((e) => {

@@ -3,6 +3,7 @@
 import { PNG } from "pngjs";
 import { createInterface } from "node:readline";
 import WebSocket from "ws";
+import { startRecorder } from "./replay-recorder.mjs";
 import { makeWorkspaceSidecar } from "./workspace-sidecar.mjs";
 
 const slug = process.env.VS_SLUG || "frostridge-live";
@@ -34,16 +35,43 @@ async function start() {
   const lk = await import("@livekit/rtc-node");
   const room = new lk.Room();
   await room.connect(livekitUrl, token);
-  room.on(lk.RoomEvent.Disconnected, () => process.exit(1));
+
   let socket;
   let ingestReady = false;
   let source;
   let width;
   let height;
   let stopSidecar;
+  let recorder;
+  let finalizing = false;
+  async function finishRecording(report = false, discard = !report) {
+    const current = recorder;
+    if (!current || finalizing) return;
+    recorder = undefined;
+    finalizing = true;
+    if (report) console.log("RECORDING finalizing");
+    const exported = await current.stop({ discard }).catch(() => null);
+    if (report) console.log(`RECORDING ${exported ? "saved" : "failed"}`);
+    finalizing = false;
+  }
   let generation = 0;
   let sidecarStarting = false;
+  let failing = false;
+  function failClosed() {
+    if (failing) return;
+    failing = true;
+    generation++;
+    stopSidecar?.();
+    if (recorder)
+      void recorder
+        .stop({ discard: true })
+        .catch(() => {})
+        .finally(() => process.exit(1));
+    else process.exit(1);
+  }
+  room.on(lk.RoomEvent.Disconnected, failClosed);
   function forward(channel, payload) {
+    recorder?.event(channel, payload);
     if (
       ingestReady &&
       socket.readyState === WebSocket.OPEN &&
@@ -52,10 +80,25 @@ async function start() {
       socket.send(JSON.stringify({ channel, payload }));
   }
   for await (const line of createInterface({ input: process.stdin })) {
+    if (failing) break;
     const msg = JSON.parse(line);
-    if (msg.stop) throw new Error("Capture stopped");
+    if (msg.stop) {
+      failClosed();
+      break;
+    }
     if (!msg.png) {
-      if (msg.channel === "workspace_stop") {
+      if (msg.channel === "recording_start") {
+        if (ingestReady && !recorder && !finalizing) {
+          try {
+            recorder = await startRecorder(msg.payload?.directory);
+            console.log("RECORDING active");
+          } catch {
+            console.log("RECORDING failed");
+          }
+        }
+      } else if (msg.channel === "recording_stop") {
+        void finishRecording(true);
+      } else if (msg.channel === "workspace_stop") {
         generation++;
         stopSidecar?.();
         stopSidecar = undefined;
@@ -97,7 +140,8 @@ async function start() {
         forward(msg.channel, msg.payload);
       continue;
     }
-    const png = PNG.sync.read(Buffer.from(msg.png, "base64"));
+    const encoded = Buffer.from(msg.png, "base64");
+    const png = PNG.sync.read(encoded);
     if (!source) {
       width = png.width;
       height = png.height;
@@ -144,7 +188,7 @@ async function start() {
         socket.on("close", () => {
           clearTimeout(timeout);
           reject(new Error("Telemetry connection closed"));
-          if (ingestReady) process.exit(1);
+          if (ingestReady) failClosed();
         });
       });
       ingestReady = true;
@@ -153,6 +197,7 @@ async function start() {
     source.captureFrame(
       new lk.VideoFrame(pixels, width, height, lk.VideoBufferType.RGBA),
     );
+    if (!failing) recorder?.frame(encoded);
     if (!start.ready) {
       start.ready = true;
       console.log("VIDEO_READY");
@@ -160,6 +205,8 @@ async function start() {
   }
   generation++;
   stopSidecar?.();
+  if (!failing) await finishRecording();
+  room.off(lk.RoomEvent.Disconnected, failClosed);
   socket?.close();
   await room.disconnect();
 }

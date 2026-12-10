@@ -42,3 +42,5 @@ export type Suggestion = {
 export const roomSuggestions = () => invoke<Suggestion[]>("room_suggestions");
 
 export const workspaceStatus = () => invoke<string>("workspace_status");
+
+export const recordingStatus = () => invoke<string>("recording_status");
