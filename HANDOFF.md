@@ -66,7 +66,7 @@ An admin-only CLI assigns a display profile and title to an already registered r
 See [ACCEPTANCE.md](./ACCEPTANCE.md) for the scope-by-scope status and what requires a trusted test host.
 
 - On-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
-- On-device global panic verification, system-wide or on-device clipboard safeguards, native verification of recording purge timing, live microphone capture, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
+- On-device global panic verification, system-wide or on-device clipboard safeguards, native verification of recording purge timing, live microphone capture, a live test of the Cursor prompt hook, and verified source-side focus integration. The workspace sidecar never reads editor history.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.
 
 ## Reproduce the isolated media test
@@ -80,3 +80,10 @@ The real-window fixture now invokes the same gate as the Tauri preview and publi
 ## Milestone 17: experimental microphone transport, kept disabled
 
 The source includes an opt-in, exact-device frontend and bounded PCM publisher with a fail-closed privacy signal. The stock native app hides and blocks it unless `VS_EXPERIMENTAL_MICROPHONE=1`. With `VS_TEST_PCM_MIC=1`, the isolated acceptance script used generated PCM only. It verified no media before explicit arming and selected-window state, track delivery to two Chromium viewers, privacy cut without automatic resume, and explicit stop. Native input enumeration, the OS permission prompt, actual device enforcement, capture/selection in WebKit and native panic speed are not verified. No microphone or user devices were accessed. This is not automatic speech redaction, and the video draft does not contain microphone audio.
+
+
+## Milestone 19: explicitly shared Cursor prompt and publisher IPC stop
+
+A local, uninstalled Cursor `beforeSubmitPrompt` adapter writes only marked prompts from a selected single Git root to a private feed. It refuses attachments, ignores other envelope fields, masks recognized credentials locally, and never controls Cursor or transmits directly. The actual sidecar and two local production watch-room browsers received the scrubbed synthetic event; unmarked prompts stayed out. Actual Cursor installation and hook firing are unverified. Run `npm run test:cursor-hook` for additional malformed, attachment and cross-workspace checks.
+
+The publisher now requires an explicit frame privacy bit and bounds PNG decoding. Both `VS_TEST_FAULT=stalled` and `VS_TEST_FAULT=malformed` were exercised independently with `bash scripts/local-acceptance.sh`. In both runs the production helper closed its sidecar and LiveKit connection and both actual Chromium viewers lost the track and returned to waiting. The tests do not certify native Tauri shutdown timing, device access or network failure behavior outside the fixture.

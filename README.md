@@ -70,6 +70,26 @@ Automatic sharing starts off on each stream. The broadcaster can enable it for o
 
 An optional `vibestream-events.jsonl` file in that workspace can carry new, opt-in prompt, status and build events from a local tool. VibeStream does not read editor histories or clipboard contents. `npm run telemetry:local -- /absolute/git-root init` makes a private event feed. A local tool can pipe one explicitly shared prompt into `npm run telemetry:local -- /absolute/git-root prompt "Local model"`; invoke `status "Running Build"` or `build-succeeded` after the corresponding action occurs. The command masks before writing, never sends anything itself, and does not execute the prompt or any build. Enable the dedicated feed in the Broadcaster to share new events. There is no automatic access to a named AI agent history. Existing rows are ignored on enable. The host can also accept and copy the top co-prompt without executing it. Native clipboard write must still be checked on macOS. Run `npm run test:workspace` against generated fixtures.
 
+#### Optional Cursor prompt sharing
+
+VibeStream provides a local adapter for Cursor's documented [`beforeSubmitPrompt` hook](https://cursor.com/docs/hooks). Nothing is installed or enabled by default. To try it on an authorized synthetic workspace, initialize the local feed using the CLI above and add `vibestream-events.jsonl` to that workspace's local Git excludes before testing. In an existing project-level `.cursor/hooks.json`, add the following hook without replacing unrelated hooks. Use absolute paths to Node, the trusted VibeStream checkout (with `npm ci` completed), and the selected Git root:
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "beforeSubmitPrompt": [
+      {
+        "command": "'/absolute/path/to/node' '/absolute/path/to/VibeStream/scripts/cursor-prompt-hook.mjs' --workspace '/absolute/path/to/synthetic-git-root'"
+      }
+    ]
+  }
+}
+```
+
+Only a single-root event for that selected workspace with `[vibestream-share]` on its own first line and no attachments is eligible. The adapter stores only the scrubbed text after that line and a scrubbed model label. It does not edit or block the Cursor prompt, read the transcript, send network requests, or publish events itself. Turn on the dedicated feed in the Broadcaster to share new events. Remove the hook and turn off the feed to stop. Pattern-based redaction does not identify every private string; do not mark a prompt containing real secrets or private code. The documented hook payload and full local delivery path were tested with synthetic input; Cursor itself was not run as part of those checks. Status/build bookmarks remain explicit CLI events.
+
+
 ## Optional reviewed narration
 
 The Broadcaster can play one explicitly reviewed, local 48 kHz mono PCM16 WAV to connected viewers. It is off by default, never opens a microphone or system audio device, and is not included in a local video recording. Viewers may need to click **Enable broadcast audio**. A privacy card or stalled video stops the narration; it does not resume automatically. This is file playback, not live microphone capture. An experimental microphone control is hidden unless the native process starts with `VS_EXPERIMENTAL_MICROPHONE=1`. Its LiveKit transport was checked with generated PCM only. It requires explicit selection of a non-default device, gives an eight-second window to refocus the shared app, and stops on privacy or source loss without automatically resuming. Audio is not scrubbed or recorded. Do not enable it for real use until the packaged OS permission, explicit device selection, and panic/Cursor interaction have been verified.

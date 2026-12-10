@@ -33,7 +33,9 @@
     "test:telemetry-cli": "node scripts/workspace-event-test.mjs",
     "test:recording-tail": "node scripts/recording-tail-test.mjs",
     "stream:metadata": "node scripts/stream-metadata.mjs",
-    "test:microphone": "node scripts/microphone-transport-test.mjs"
+    "test:microphone": "node scripts/microphone-transport-test.mjs",
+    "test:publisher-ipc": "node scripts/publisher-ipc-test.mjs",
+    "test:cursor-hook": "node scripts/cursor-prompt-hook-test.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

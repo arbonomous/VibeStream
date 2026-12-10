@@ -1,6 +1,6 @@
 // Reads only frames already processed by the Rust OCR pipeline. Telemetry
 // travels on an authenticated side channel, separate from the video track.
-import { PNG } from "pngjs";
+import { decodePublisherFrame } from "./publisher-ipc.mjs";
 import { createInterface } from "node:readline";
 import WebSocket from "ws";
 import { readNarration, playNarration } from "./local-audio.mjs";
@@ -52,6 +52,8 @@ async function start() {
   let lastSafe = -Infinity;
   let captureState;
   let sentStateAt = -Infinity;
+  let lastFrameAt = performance.now();
+  let captureWatchdog;
   const safeAudio = () => !failing && performance.now() - lastSafe < 2000;
   async function endAudio() {
     const current = narration;
@@ -108,19 +110,35 @@ async function start() {
   let generation = 0;
   let sidecarStarting = false;
   let failing = false;
+  const input = createInterface({ input: process.stdin });
+  let teardown;
   function failClosed() {
     if (failing) return;
     failing = true;
+    clearInterval(captureWatchdog);
     generation++;
     stopSidecar?.();
-    void endAudio();
-    if (recorder)
-      void recorder
-        .stop({ discard: true })
-        .catch(() => {})
-        .finally(() => process.exit(1));
-    else process.exit(1);
+    process.stdin.pause();
+    input.close();
+    console.log("CAPTURE halted");
+    // Give the RTC server a clean leave immediately; a hard process exit
+    // alone can leave its last decoded video frame in viewers until timeout.
+    room.off(lk.RoomEvent.Disconnected, failClosed);
+    socket?.close();
+    const fallback = setTimeout(() => process.exit(1), 3000);
+    teardown = Promise.allSettled([
+      room.disconnect(),
+      endAudio(),
+      finishRecording(false, true),
+    ]).finally(() => {
+      clearTimeout(fallback);
+      process.exit(1);
+    });
   }
+  captureWatchdog = setInterval(() => {
+    if (ingestReady && performance.now() - lastFrameAt > 6500) failClosed();
+  }, 250);
+  captureWatchdog.unref();
   room.on(lk.RoomEvent.Disconnected, failClosed);
   // Used for native panic/normal stop. The most recent recording frames are
   // still in RAM, never in the encoder. Discard before logging or disconnecting.
@@ -134,14 +152,24 @@ async function start() {
     )
       socket.send(JSON.stringify({ channel, payload }));
   }
-  for await (const line of createInterface({ input: process.stdin })) {
+  for await (const line of input) {
     if (failing) break;
-    const msg = JSON.parse(line);
+    let msg;
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      failClosed();
+      break;
+    }
+    if (!msg || typeof msg !== "object" || Array.isArray(msg)) {
+      failClosed();
+      break;
+    }
     if (msg.stop) {
       failClosed();
       break;
     }
-    if (!msg.png) {
+    if (!("png" in msg)) {
       if (msg.channel === "microphone_start") {
         if (
           ingestReady &&
@@ -179,8 +207,12 @@ async function start() {
       } else if (msg.channel === "recording_start") {
         if (ingestReady && !recorder && !finalizing) {
           try {
-            recorder = await startRecorder(msg.payload?.directory);
-            console.log("RECORDING active");
+            const pending = await startRecorder(msg.payload?.directory);
+            if (failing) await pending.stop({ discard: true });
+            else {
+              recorder = pending;
+              console.log("RECORDING active");
+            }
           } catch {
             console.log("RECORDING failed");
           }
@@ -229,8 +261,15 @@ async function start() {
         forward(msg.channel, msg.payload);
       continue;
     }
-    const encoded = Buffer.from(msg.png, "base64");
-    const png = PNG.sync.read(encoded);
+    let frame;
+    try {
+      frame = decodePublisherFrame(msg);
+    } catch {
+      failClosed();
+      break;
+    }
+    const { encoded, png } = frame;
+    lastFrameAt = performance.now();
     if (msg.privateCard === false) {
       lastSafe = performance.now();
       void armMic();
@@ -250,6 +289,7 @@ async function start() {
         track,
         lk.TrackPublishOptions.fromJson({ source: "SOURCE_SCREENSHARE" }),
       );
+      if (failing) break;
       source = candidate;
       // Telemetry is part of going live. Avoid claiming that viewer events
       // work if the side channel isn't configured or hasn't authenticated.
@@ -290,7 +330,9 @@ async function start() {
           if (ingestReady) failClosed();
         });
       });
+      if (failing) break;
       ingestReady = true;
+      lastFrameAt = performance.now();
     }
     const pixels = fitFrame(png, width, height);
     source.captureFrame(
@@ -318,6 +360,8 @@ async function start() {
       console.log("VIDEO_READY");
     }
   }
+  if (teardown) return await teardown;
+  clearInterval(captureWatchdog);
   generation++;
   stopSidecar?.();
   if (!failing) await finishRecording();

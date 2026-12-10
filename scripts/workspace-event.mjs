@@ -4,7 +4,8 @@ import { open, realpath, lstat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
 import { scrubText } from "@vibestream/redaction-core";
 const use = `Usage: npm run telemetry:local -- /absolute/git-root init|prompt|status|build-succeeded [model-or-status]\nSupply prompt text through stdin. Nothing is transmitted by this command.`;
@@ -28,26 +29,7 @@ async function main() {
     (arg && mode !== "prompt" && mode !== "status")
   )
     throw new Error(use);
-  const root = await realpath(input);
-  const { stdout } = await run(
-    "git",
-    ["-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
-    {
-      cwd: root,
-      timeout: 2000,
-      maxBuffer: 4096,
-      env: {
-        PATH: process.env.PATH,
-        HOME: root,
-        GIT_CONFIG_NOSYSTEM: "1",
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_OPTIONAL_LOCKS: "0",
-        GIT_TERMINAL_PROMPT: "0",
-      },
-    },
-  );
-  if (stdout.trim() !== root)
-    throw new Error("Use the root of the selected Git repository");
+  const root = await exactGitRoot(input);
   const file = join(root, "vibestream-events.jsonl");
   if (mode === "init") {
     const newFile = await open(
@@ -83,6 +65,34 @@ async function main() {
       throw new Error("Choose a recognized broadcast status");
     data = { type: "status", value: arg };
   } else data = { type: "build_succeeded", label: "Build passed" };
+  await appendEvent(root, data);
+  console.log("Appended one scrubbed local event.");
+}
+export async function exactGitRoot(input) {
+  const root = await realpath(input);
+  const { stdout } = await run(
+    "git",
+    ["-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
+    {
+      cwd: root,
+      timeout: 2000,
+      maxBuffer: 4096,
+      env: {
+        PATH: process.env.PATH,
+        HOME: root,
+        GIT_CONFIG_NOSYSTEM: "1",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_OPTIONAL_LOCKS: "0",
+        GIT_TERMINAL_PROMPT: "0",
+      },
+    },
+  );
+  if (stdout.trim() !== root)
+    throw new Error("Use the root of the selected Git repository");
+  return root;
+}
+export async function appendEvent(root, data) {
+  const file = join(root, "vibestream-events.jsonl");
   const line = JSON.stringify({ id: randomUUID(), ...data }) + "\n";
   if (line.length > 2200) throw new Error("Scrubbed event exceeds feed limit");
   const previous = await lstat(file);
@@ -119,13 +129,19 @@ async function main() {
   } finally {
     await f.close();
   }
-  console.log("Appended one scrubbed local event.");
 }
-try {
-  await main();
-} catch (error) {
-  console.error(
-    error?.code ? "Could not access the selected private feed." : error.message,
-  );
-  process.exitCode = 1;
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(
+      error?.code
+        ? "Could not access the selected private feed."
+        : error.message,
+    );
+    process.exitCode = 1;
+  }
 }

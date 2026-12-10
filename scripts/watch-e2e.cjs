@@ -26,9 +26,16 @@ const opts = {
     process.env.VS_TEST_RECORDING === "1"
       ? mkdtempSync(join(tmpdir(), "vs-rec-e2e-"))
       : null;
+  const workspace = mkdtempSync(join(tmpdir(), "vs-cursor-watch-"));
   const screenshots = process.env.VS_TEST_SCREENSHOTS;
   if (screenshots) mkdirSync(screenshots, { recursive: true });
   try {
+    execFileSync("git", ["init", "-q", workspace]);
+    execFileSync(process.execPath, [
+      "scripts/workspace-event.mjs",
+      workspace,
+      "init",
+    ]);
     const a = await browser.newPage({
       viewport: { width: 1460, height: 1200 },
     });
@@ -123,14 +130,53 @@ const opts = {
         await waitLog("RECORDING active");
         await new Promise((r) => setTimeout(r, 1300));
       }
-      helper.stdin.write(
-        JSON.stringify({
-          channel: "prompt",
-          payload: {
-            model: "Fixture only",
-            text: "Add a shortcuts panel to onboarding",
+      message("workspace_start", { root: workspace, paths: [], events: true });
+      await waitLog("SIDECAR active");
+      const sample = "sk-" + "Fixture398Bs".repeat(4);
+      const hook = (prompt) =>
+        execFileSync(
+          process.execPath,
+          ["scripts/cursor-prompt-hook.mjs", "--workspace", workspace],
+          {
+            input: JSON.stringify({
+              hook_event_name: "beforeSubmitPrompt",
+              workspace_roots: [workspace],
+              prompt,
+              model: "Cursor synthetic fixture",
+              attachments: [],
+            }),
+            encoding: "utf8",
           },
-        }) + "\n",
+        );
+      assert.deepEqual(JSON.parse(hook("Do not display this unmarked text")), {
+        continue: true,
+      });
+      assert.deepEqual(
+        JSON.parse(
+          hook(
+            `[vibestream-share]\nAdd a shortcuts panel to onboarding ${sample}`,
+          ),
+        ),
+        { continue: true },
+      );
+      await Promise.all(
+        [a, b].map((p) =>
+          p
+            .getByText("Add a shortcuts panel to onboarding [REDACTED]", {
+              exact: true,
+            })
+            .waitFor(),
+        ),
+      );
+      for (const p of [a, b]) {
+        assert.equal(await p.getByText(sample).count(), 0);
+        assert.equal(
+          await p.getByText("Do not display this unmarked text").count(),
+          0,
+        );
+      }
+      console.log(
+        "PASS: explicit scrubbed Cursor hook fixture reached both viewers through the production workspace sidecar; unmarked text did not",
       );
       helper.stdin.write(
         JSON.stringify({
@@ -150,7 +196,9 @@ const opts = {
       for (const p of [a, b]) {
         await p.getByText("Fixture build passed").waitFor();
         await p
-          .getByText("Add a shortcuts panel to onboarding", { exact: true })
+          .getByText("Add a shortcuts panel to onboarding [REDACTED]", {
+            exact: true,
+          })
           .waitFor();
         await p.waitForFunction(
           () => document.querySelector("video")?.readyState >= 2,
@@ -349,8 +397,23 @@ const opts = {
     } finally {
       clearInterval(trackFrames);
     }
-    helper.stdin.end();
-    await a.getByText("Waiting for the broadcaster").waitFor();
+    if (process.env.VS_TEST_FAULT === "malformed")
+      helper.stdin.write("{not-json\n");
+    else if (process.env.VS_TEST_FAULT !== "stalled") helper.stdin.end();
+    if (process.env.VS_TEST_FAULT) await waitLog("CAPTURE halted");
+    await Promise.all(
+      [a, b].map(async (p) => {
+        await p.locator("video").waitFor({ state: "detached", timeout: 18000 });
+        await p.locator("audio").waitFor({ state: "detached", timeout: 18000 });
+        await p
+          .getByText("Waiting for the broadcaster")
+          .waitFor({ timeout: 10000 });
+      }),
+    );
+    if (process.env.VS_TEST_FAULT)
+      console.log(
+        `PASS: ${process.env.VS_TEST_FAULT} IPC closes the actual publisher for both viewers`,
+      );
     await a
       .getByText("Private window", { exact: true })
       .waitFor({ state: "hidden" });
@@ -374,6 +437,7 @@ const opts = {
   } finally {
     helper?.kill();
     if (recording) rmSync(recording, { recursive: true, force: true });
+    rmSync(workspace, { recursive: true, force: true });
     await browser.close();
   }
 })().catch((e) => {

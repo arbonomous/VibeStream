@@ -83,6 +83,10 @@ try {
     join(tauri, "live-microphone.mjs"),
     join(runtime, "live-microphone.mjs"),
   );
+  copyFileSync(
+    join(tauri, "publisher-ipc.mjs"),
+    join(runtime, "publisher-ipc.mjs"),
+  );
   const modules = join(stage, "node_modules");
   cpSync(modules, join(runtime, "node_modules"), {
     recursive: true,

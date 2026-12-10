@@ -56,9 +56,9 @@ node apps/realtime/dist/server.js > "$scratch/realtime.log" 2>&1 & children+=("$
 (cd apps/desktop-companion; if [[ -x node_modules/.bin/vite ]]; then exec ./node_modules/.bin/vite preview --host 127.0.0.1 --port 1420; else exec ../../node_modules/.bin/vite preview --host 127.0.0.1 --port 1420; fi) > "$scratch/desktop.log" 2>&1 & children+=("$!")
 for url in http://127.0.0.1:3000 http://127.0.0.1:8787/healthz http://127.0.0.1:1420; do
   for _ in {1..50}; do if curl -fsS -o "$scratch/health" "$url" 2> "$scratch/curl.log"; then break; fi; sleep 0.2; done
-  if ! curl -fsS -o "$scratch/health" "$url"; then tail -20 "$scratch/"*.log; exit 1; fi
+  if ! curl -fsS -o "$scratch/health" "$url"; then tail -n 20 "$scratch/"*.log; exit 1; fi
 done
 if ! npm run test:watch; then
-  tail -24 "$scratch/livekit.log" "$scratch/web.log" "$scratch/realtime.log"
+  tail -n 24 "$scratch/livekit.log" "$scratch/web.log" "$scratch/realtime.log"
   exit 1
 fi
