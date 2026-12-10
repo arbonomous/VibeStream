@@ -64,6 +64,11 @@ export const SECRET_RULES: SecretRule[] = [
       /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
   },
   {
+    id: 'uri-credentials',
+    description: 'URI with embedded username/password credentials',
+    pattern: /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/\s:@]*:[^/\s@]+@/g,
+  },
+  {
     id: 'email-address',
     description: 'Email address (privacy mask on frames)',
     pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,

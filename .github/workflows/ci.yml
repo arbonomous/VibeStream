@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  node-build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:ci
+
+  rust-ocr-and-recording:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            scripts/focus-guard-test
+            scripts/ocr-test
+      - name: Install Tesseract OCR and FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr ffmpeg
+      - run: npm ci
+      - name: Run Rust focus guard and OCR tests
+        env:
+          VS_TEST_MASKED_OUTPUT: /tmp/vibestream-masked.png
+        run: npm run test:rust
+      - name: Run replay recorder test
+        env:
+          VS_TEST_MASKED_OUTPUT: /tmp/vibestream-masked.png
+        run: npm run test:recording
+
+  postgres-and-redis:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: vibestream
+          POSTGRES_PASSWORD: vibestream
+          POSTGRES_DB: vibestream
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vibestream"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Apply Postgres schema migrations
+        env:
+          DATABASE_URL: postgresql://vibestream:vibestream@127.0.0.1:5432/vibestream
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            import pg from "pg";
+            const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+            await client.connect();
+            try {
+              for (const file of [
+                "apps/web/drizzle/0000_init.sql",
+                "apps/web/drizzle/0001_rooms.sql",
+                "apps/web/drizzle/0002_reviewed_replays.sql",
+                "apps/web/drizzle/0003_stream_lifecycle.sql",
+              ]) {
+                await client.query(readFileSync(file, "utf8"));
+              }
+            } finally {
+              await client.end();
+            }
+          '
+      - name: Run room access Postgres integration test
+        env:
+          DATABASE_URL: postgresql://vibestream:vibestream@127.0.0.1:5432/vibestream
+          VS_SYNTHETIC_TEST_DB: "1"
+        run: npm run test:room-access
+      - name: Run Redis live state integration test
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+          VS_SYNTHETIC_TEST_REDIS: "1"
+        run: npm run test:redis-live

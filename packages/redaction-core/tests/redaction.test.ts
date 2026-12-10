@@ -72,9 +72,34 @@ describe('named secret patterns', () => {
     expect(r.text).toBe('before\n[REDACTED]\nafter');
   });
 
-  it('redacts emails and IPv4 addresses (frame privacy masks)', () => {
+  it('redacts emails, IPv4 addresses, and credentialed URIs', () => {
     expect(containsSecret('reach me at jose@example.com')).toBe(true);
     expect(containsSecret('host 192.168.1.42 open')).toBe(true);
+    const redis = scrubText('url=redis://:pass@host:6379');
+    expect(redis.text).toBe('url=[REDACTED]host:6379');
+    expect(redis.redactions.some((r) => r.rule === 'uri-credentials')).toBe(true);
+    expect(containsSecret('https://example.com/docs')).toBe(false);
+    expect(containsSecret('https://github.com/arbonomous/VibeStream')).toBe(false);
+  });
+
+  it('supports extraRules with custom replacements and non-global patterns, plus skipRules', () => {
+    const extra = scrubText('custom=VIBE_999111222 and VIBE_333444555', {
+      extraRules: [
+        {
+          id: 'custom-vibe',
+          description: 'Custom test pattern',
+          pattern: /VIBE_\d{9}/,
+          replacement: '[CUSTOM]',
+        },
+      ],
+    });
+    expect(extra.text).toBe('custom=[CUSTOM] and [CUSTOM]');
+    expect(extra.redactions).toHaveLength(2);
+
+    const skipped = scrubText(`email jose@example.com key ${OPENAI}`, {
+      skipRules: ['email-address'],
+    });
+    expect(skipped.text).toBe('email jose@example.com key [REDACTED]');
   });
 
   it('does not flag ordinary prose', () => {
@@ -84,8 +109,10 @@ describe('named secret patterns', () => {
 });
 
 describe('dotenv assignments', () => {
-  it('masks only the value, keeps the variable name', () => {
+  it('masks only the value, keeps the variable name, and scrubs embedded URI credentials', () => {
     const r = scrubText(`DATABASE_URL=postgres://u:p@db:5432/app\nOPENAI_API_KEY=${OPENAI}`);
+    expect(r.text).toContain('DATABASE_URL=[REDACTED]db:5432/app');
+    expect(r.text).not.toContain('u:p');
     expect(r.text).toContain('OPENAI_API_KEY=[REDACTED]');
     expect(r.text).not.toContain(OPENAI);
   });
@@ -114,8 +141,9 @@ describe('workspace path guard', () => {
   it.each([
     '.env', '.env.local', '.env.production', 'config/.env',
     'certs/server.pem', 'keys/private.key', 'credentials.json',
-    'id_rsa', 'id_ed25519.pub', '.ssh/config', 'app/secrets.yaml',
-    '.npmrc', '.netrc', '.pgpass', 'store.p12', 'keys.jks',
+    'id_rsa', 'id_ed25519.pub', '.ssh/config', '.SSH/config',
+    '.AWS/credentials', 'C:\\Users\\dev\\.GNUPG\\secring.gpg',
+    'app/secrets.yaml', '.npmrc', '.netrc', '.pgpass', 'store.p12', 'keys.jks',
   ])('blocks %s', (p) => {
     expect(isRestrictedPath(p)).toBe(true);
   });

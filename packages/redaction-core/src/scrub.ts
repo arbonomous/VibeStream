@@ -31,14 +31,18 @@ export interface ScrubOptions extends EntropyOptions {
 function collect(input: string, options: ScrubOptions): Redaction[] {
   const redactions: Redaction[] = [];
   const skip = new Set(options.skipRules ?? []);
+  const rules = [...SECRET_RULES, ...(options.extraRules ?? [])];
 
-  for (const rule of SECRET_RULES) {
+  for (const rule of rules) {
     if (skip.has(rule.id)) continue;
-    rule.pattern.lastIndex = 0;
+    const pattern = rule.pattern.global
+      ? rule.pattern
+      : new RegExp(rule.pattern.source, `${rule.pattern.flags}g`);
+    pattern.lastIndex = 0;
     let m: RegExpExecArray | null;
-    while ((m = rule.pattern.exec(input)) !== null) {
+    while ((m = pattern.exec(input)) !== null) {
       redactions.push({ rule: rule.id, start: m.index, end: m.index + m[0].length, match: m[0] });
-      if (m[0].length === 0) rule.pattern.lastIndex++;
+      if (m[0].length === 0) pattern.lastIndex++;
     }
   }
 
@@ -77,7 +81,9 @@ function collect(input: string, options: ScrubOptions): Redaction[] {
 export function scrubText(input: string, options: ScrubOptions = {}): ScrubResult {
   const redactions = collect(input, options);
   let text = input;
-  const rulesById = new Map(SECRET_RULES.map((r) => [r.id, r]));
+  const rulesById = new Map(
+    [...SECRET_RULES, ...(options.extraRules ?? [])].map((r) => [r.id, r]),
+  );
   const merged: Array<{ start: number; end: number; rule: string }> = [];
   for (const hit of redactions) {
     const previous = merged[merged.length - 1];
