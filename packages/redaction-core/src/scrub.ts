@@ -78,7 +78,14 @@ export function scrubText(input: string, options: ScrubOptions = {}): ScrubResul
   const redactions = collect(input, options);
   let text = input;
   const rulesById = new Map(SECRET_RULES.map((r) => [r.id, r]));
-  for (const r of [...redactions].sort((a, b) => b.start - a.start)) {
+  const merged: Array<{ start: number; end: number; rule: string }> = [];
+  for (const hit of redactions) {
+    const previous = merged[merged.length - 1];
+    if (previous && hit.start < previous.end) {
+      if (hit.end > previous.end) previous.end = hit.end;
+    } else merged.push({ start: hit.start, end: hit.end, rule: hit.rule });
+  }
+  for (const r of merged.reverse()) {
     const replacement = rulesById.get(r.rule)?.replacement ?? DEFAULT_REPLACEMENT;
     text = text.slice(0, r.start) + replacement + text.slice(r.end);
   }

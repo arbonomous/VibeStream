@@ -24,6 +24,10 @@ try {
   git("config", "user.name", "Fixture");
   git("config", "user.email", "fixture@example.invalid");
   await writeFile(file("shared.txt"), "initial shared line\n");
+  await writeFile(
+    file("public-config.ts"),
+    'export const cfg={ token: "previous two words", kind: "before" };\n',
+  );
   await writeFile(file("private.txt"), "no private content\n");
   await writeFile(file(".gitignore"), "ignored.txt\n");
   await writeFile(file("ignored.txt"), "not visible\n");
@@ -32,7 +36,14 @@ try {
     file("vibestream-events.jsonl"),
     event({ type: "prompt", text: "Never replay OLD FIXTURE" }),
   );
-  git("add", ".gitignore", ".gitattributes", "shared.txt", "private.txt");
+  git(
+    "add",
+    ".gitignore",
+    ".gitattributes",
+    "shared.txt",
+    "private.txt",
+    "public-config.ts",
+  );
   git("add", "-f", "ignored.txt");
   git("commit", "-qm", "synthetic files");
   git("config", "filter.noexec.clean", `touch ${file("filter-ran")}; cat`);
@@ -49,12 +60,16 @@ try {
   );
   stop = await makeWorkspaceSidecar(
     root,
-    ["shared.txt", "ignored.txt"],
+    ["shared.txt", "ignored.txt", "public-config.ts"],
     "vibestream-events.jsonl",
     (channel, payload) => seen.push({ channel, payload }),
   );
   assert.deepEqual(seen, []);
   await writeFile(file("shared.txt"), `public marker ${credential}\n`);
+  await writeFile(
+    file("public-config.ts"),
+    'export const cfg={ token: "replacement two words", kind: "after" };\n',
+  );
   await writeFile(file("private.txt"), "PRIVATE FILE MARKER\n");
   await writeFile(file("ignored.txt"), "IGNORED FILE MARKER\n");
   await appendFile(
@@ -65,17 +80,20 @@ try {
       text: `prompt marker ${credential}`,
     }) + event({ type: "build_succeeded", label: "Build fixture" }),
   );
-  for (let i = 0; i < 70 && seen.length < 3; i++) await delay(100);
+  for (let i = 0; i < 70 && seen.length < 4; i++) await delay(100);
   assert.deepEqual(
     seen.map((x) => x.channel),
-    ["diff", "prompt", "build_succeeded"],
+    ["diff", "diff", "prompt", "build_succeeded"],
   );
   const wire = JSON.stringify(seen);
   assert.ok(wire.includes("public marker [REDACTED]"));
   assert.ok(wire.includes("prompt marker [REDACTED]"));
+  assert.ok(wire.includes("public-config.ts"));
   for (const forbidden of [
     credential,
     "OLD FIXTURE",
+    "replacement two words",
+    "previous two words",
     "PRIVATE FILE MARKER",
     "IGNORED FILE MARKER",
     root,
@@ -85,7 +103,7 @@ try {
   stop();
   await writeFile(file("shared.txt"), "after stop\n");
   await delay(2700);
-  assert.equal(seen.length, 3);
+  assert.equal(seen.length, 4);
   console.log(
     "PASS: opt-in workspace telemetry masks text before transport; skips old, ignored, restricted, symlink and unselected files; Git filters never run; stop is final",
   );

@@ -1,3 +1,4 @@
+import { scrubSource } from "@vibestream/redaction-core/source";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { lstat, realpath, open } from "node:fs/promises";
@@ -46,17 +47,13 @@ export async function makeWorkspaceSidecar(rootInput, paths, promptFile, send) {
   };
   const git = async (args) =>
     (
-      await run(
-        "git",
-        ["-c", "core.fsmonitor=false", ...args],
-        {
-          cwd: root,
-          env,
-          timeout: 3500,
-          maxBuffer: 128 * 1024,
-          encoding: "buffer",
-        },
-      )
+      await run("git", ["-c", "core.fsmonitor=false", ...args], {
+        cwd: root,
+        env,
+        timeout: 3500,
+        maxBuffer: 128 * 1024,
+        encoding: "buffer",
+      })
     ).stdout;
   const decode = (data) =>
     new TextDecoder("utf-8", { fatal: true }).decode(data);
@@ -163,13 +160,14 @@ export async function makeWorkspaceSidecar(rootInput, paths, promptFile, send) {
         const current = await read(relative, 128 * 1024);
         // Scrub both sides as complete text before diffing, including multiline
         // PEM blocks. Do not send filenames in headers or unchanged context.
-        const before = scrubText(decode(previous)).text;
-        const after = scrubText(current).text;
+        const before = scrubSource(relative, decode(previous));
+        const after = scrubSource(relative, current);
+        if (!before || !after) continue;
         const patch = createTwoFilesPatch(
           "before",
           "after",
-          before,
-          after,
+          before.text,
+          after.text,
           "",
           "",
           { context: 0 },

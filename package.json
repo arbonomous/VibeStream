@@ -32,7 +32,8 @@
     "telemetry:local": "node scripts/workspace-event.mjs",
     "test:telemetry-cli": "node scripts/workspace-event-test.mjs",
     "test:recording-tail": "node scripts/recording-tail-test.mjs",
-    "stream:metadata": "node scripts/stream-metadata.mjs"
+    "stream:metadata": "node scripts/stream-metadata.mjs",
+    "test:microphone": "node scripts/microphone-transport-test.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

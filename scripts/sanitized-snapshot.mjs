@@ -1,3 +1,4 @@
+import { scrubSource } from "@vibestream/redaction-core/source";
 // Deliberate local export. Nothing is uploaded or attached to a room.
 import { execFileSync } from "node:child_process";
 import { constants } from "node:fs";
@@ -89,7 +90,9 @@ export async function sanitizedSnapshot(rootInput, allow) {
       } catch {
         continue;
       }
-      results[file] = strToU8(scrubText(text).text);
+      const safe = scrubSource(file, text);
+      if (!safe) continue;
+      results[file] = strToU8(safe.text);
       included.push(file);
     } finally {
       await handle.close();

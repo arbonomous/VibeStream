@@ -50,6 +50,8 @@ try {
       "--no-fund",
       "-w",
       "apps/desktop-companion",
+      "-w",
+      "packages/redaction-core",
     ],
     { cwd: stage, stdio: "inherit" },
   );
@@ -100,7 +102,7 @@ try {
     [
       "--input-type=module",
       "-e",
-      "await import('@livekit/rtc-node'); await import('pngjs'); await import('ws');",
+      "await import('@livekit/rtc-node'); await import('pngjs'); await import('ws'); await import('@vibestream/redaction-core/source');",
     ],
     { cwd: runtime, stdio: "inherit" },
   );

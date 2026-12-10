@@ -63,6 +63,8 @@ An admin-only CLI assigns a display profile and title to an already registered r
 
 ## Still to build against the original specification
 
+See [ACCEPTANCE.md](./ACCEPTANCE.md) for the scope-by-scope status and what requires a trusted test host.
+
 - On-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
 - On-device global panic verification, system-wide or on-device clipboard safeguards, native verification of recording purge timing, live microphone capture, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

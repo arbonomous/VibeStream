@@ -11,6 +11,9 @@ try {
   const fake = "sk-" + "TestFixture".repeat(4);
   for (const [file, text] of Object.entries({
     "public.txt": `allow ${fake}`,
+    "config.ts":
+      'export const cfg = { password: ("fixture two words" as const), port: 8080 };',
+    "broken.js": 'const token = "unfinished fixture',
     ".env": "fake fixture",
     "ignored.txt": "exclude ignored",
     "unselected.txt": "exclude unselected",
@@ -21,16 +24,21 @@ try {
   execFileSync("git", ["add", "-f", "."], { cwd: root });
   const result = await sanitizedSnapshot(root, [
     "public.txt",
+    "config.ts",
+    "broken.js",
     ".env",
     "ignored.txt",
     "link.txt",
     "../outside",
     ".git/config",
   ]);
-  assert.deepEqual(result.included, ["public.txt"]);
+  assert.deepEqual(result.included, ["public.txt", "config.ts"]);
   const zip = unzipSync(result.archive);
-  assert.deepEqual(Object.keys(zip), ["public.txt"]);
+  assert.deepEqual(Object.keys(zip), ["public.txt", "config.ts"]);
   assert.equal(strFromU8(zip["public.txt"]), "allow [REDACTED]");
+  assert.ok(strFromU8(zip["config.ts"]).includes("[REDACTED]"));
+  assert.ok(!strFromU8(zip["config.ts"]).includes("fixture two words"));
+  assert.ok(strFromU8(zip["config.ts"]).includes("port: 8080"));
   console.log(
     "PASS: local ZIP contains only explicit eligible files with detected secret masked; ignores/links/restricted and unselected paths excluded",
   );

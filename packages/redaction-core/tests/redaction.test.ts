@@ -146,3 +146,9 @@ describe('frame redaction boxes', () => {
     expect(twice.text).toBe(once.text);
   });
 });
+
+
+it('coalesces overlapping matches before writing text so adjacent content stays intact', () => {
+  const nested = `OPENAI_API_KEY=${ANTHROPIC} safe suffix`;
+  expect(scrubText(nested).text).toBe('OPENAI_API_KEY=[REDACTED] safe suffix');
+});
