@@ -1,5 +1,7 @@
 mod capture;
 mod focus_guard;
+mod guarded_capture;
+use guarded_capture::guarded_capture;
 mod ocr;
 mod redact;
 
@@ -127,33 +129,6 @@ async fn capture_frame(
     })
     .await
     .map_err(|e| format!("Capture worker: {e}"))?
-}
-
-fn guarded_capture(
-    id: &str,
-    guard: Option<&focus_guard::FocusGuard>,
-) -> Result<capture::FramePayload, String> {
-    if let Some(guard) = guard {
-        let Some(before) = guard.current() else {
-            return capture::privacy_card(id);
-        };
-        if !capture::window_is_focused(id) {
-            return capture::privacy_card(id);
-        }
-        let frame = capture::capture_window_png(id)?;
-        if guard.current() != Some(before) || !capture::window_is_focused(id) {
-            return capture::privacy_card(id);
-        }
-        return Ok(frame);
-    }
-    if !capture::window_is_focused(id) {
-        return capture::privacy_card(id);
-    }
-    let frame = capture::capture_window_png(id)?;
-    if !capture::window_is_focused(id) {
-        return capture::privacy_card(id);
-    }
-    Ok(frame)
 }
 
 /// Panic stops the publisher immediately. Clearing panic never starts it again.

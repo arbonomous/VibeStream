@@ -70,3 +70,7 @@ An admin-only CLI assigns a display profile and title to an already registered r
 ## Reproduce the isolated media test
 
 `bash scripts/local-acceptance.sh` builds the browser and service code, generates a masked synthetic PNG and a pure audio tone, launches temporary test services, and runs the two-viewer test. It requires a local LiveKit binary, a Chromium binary and an IPv4 test interface reachable by the browser and Node RTC client. The all-loopback ICE attempt on the original isolated host did not deliver a browser media track; the host's isolated interface did. This test uses no Postgres, Redis, microphone, desktop session, real credentials or personal workspace. The Postgres and Redis checks are documented and run separately.
+
+## Milestone 16: shared gate in a real X11 transition test
+
+The real-window fixture now invokes the same gate as the Tauri preview and publisher. With two synthetic Chromium windows in Xvfb, it checked an explicit unsafe signal, stale signal, fresh sustained healthy signal, focus moving to the other window and back, and unavailable OCR. Unsafe, stale and unfocused results were the exact generated stock card and the refocused result contained the masked fixture. Not a Mac, Cursor, OS hotkey or actual clipboard test.
