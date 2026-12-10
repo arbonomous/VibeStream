@@ -7,8 +7,23 @@ const headers = {
   "referrer-policy": "no-referrer",
 };
 export async function POST(request: NextRequest) {
+  let body: unknown;
   try {
-    const { room, code, kind } = await request.json();
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid request" },
+      { status: 400, headers },
+    );
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json(
+      { error: "Invalid request" },
+      { status: 400, headers },
+    );
+  }
+  const { room, code, kind } = body as Record<string, unknown>;
+  try {
     if (typeof room !== "string" || !slugPattern.test(room))
       return NextResponse.json(
         { error: "Invalid room" },

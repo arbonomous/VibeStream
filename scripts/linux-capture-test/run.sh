@@ -9,6 +9,9 @@ if [[ $out != /* ]]; then out="$PWD/$out"; fi
 export CHROME_BIN=${CHROME_BIN:-/usr/bin/google-chrome}
 if [[ ${VS_TEST_X11:-} != 1 ]]; then
   cargo build --locked --manifest-path scripts/linux-capture-test/Cargo.toml
+  if command -v dbus-run-session >/dev/null 2>&1; then
+    exec dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' env VS_TEST_X11=1 bash scripts/linux-capture-test/run.sh "$out"
+  fi
   exec xvfb-run -a -s '-screen 0 1600x1000x24' env VS_TEST_X11=1 bash scripts/linux-capture-test/run.sh "$out"
 fi
 scratch=$(mktemp -d)
@@ -26,9 +29,13 @@ setsid xfwm4 --compositor=off > "$scratch/wm.log" 2>&1 & wm=$!
 cp scripts/ocr-test/fixture.png "$scratch/fixture.png"
 printf '%s\n' '<title>VibeStream Selected Fixture</title><body style="margin:0;background:#fafafa"><img src="fixture.png" alt="Synthetic fixture"></body>' > "$scratch/selected.html"
 printf '%s\n' '<title>VibeStream Other Fixture</title><body style="margin:0;background:#ff1155;font:bold 32px monospace">OTHER WINDOW MARKER</body>' > "$scratch/other.html"
-setsid "$CHROME_BIN" --disable-gpu --no-first-run --no-default-browser-check --window-size=656,368 --window-position=25,30 \
+chrome_args=(--disable-gpu --no-first-run --no-default-browser-check)
+if [[ ${VS_TEST_DISABLE_BROWSER_SANDBOX:-} == 1 ]]; then
+  chrome_args+=(--no-sandbox)
+fi
+setsid "$CHROME_BIN" "${chrome_args[@]}" --window-size=656,368 --window-position=25,30 \
   --user-data-dir="$scratch/selected-profile" --app="file://$scratch/selected.html" > "$scratch/selected.log" 2>&1 & a=$!
-setsid "$CHROME_BIN" --disable-gpu --no-first-run --no-default-browser-check --window-size=620,280 --window-position=795,520 \
+setsid "$CHROME_BIN" "${chrome_args[@]}" --window-size=620,280 --window-position=795,520 \
   --user-data-dir="$scratch/other-profile" --app="file://$scratch/other.html" > "$scratch/other.log" 2>&1 & b=$!
 selected=''; other=''
 for _ in {1..30}; do

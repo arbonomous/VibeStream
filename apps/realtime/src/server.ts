@@ -313,7 +313,7 @@ wss.on("connection", async (ws, req) => {
       nextWindow = now + 5000;
       messages = 0;
     }
-    if (++messages > (redis ? 24 : 12)) {
+    if (++messages > (ingest ? (redis ? 120 : 60) : redis ? 24 : 12)) {
       ws.close(4429, "message limit");
       return;
     }
@@ -329,7 +329,7 @@ wss.on("connection", async (ws, req) => {
         if (ws.readyState !== WebSocket.OPEN) return;
         if (
           redis &&
-          !(await redis.limit(slug, connectionId).catch(() => false))
+          !(await redis.limit(slug, connectionId, ingest ? 60 : 12).catch(() => false))
         ) {
           ws.close(4429, "message limit or state unavailable");
           return;
