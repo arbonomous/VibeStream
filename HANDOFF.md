@@ -102,3 +102,9 @@ Hardened `apps/web`: added baseline response security headers (`X-Content-Type-O
 
 Added `scripts/reviewed-replay-ci.sh` (`npm run test:reviewed-replay:isolated`) to run the full Postgres + Next.js + realtime + headless Chromium reviewed replay/ZIP download/security-header/400 E2E suite in isolation, added opt-in `VS_TEST_DISABLE_BROWSER_SANDBOX=1` support to `scripts/room-archive-test.cjs` and `scripts/linux-capture-test/run.sh`, and wired both `test:reviewed-replay:isolated` and the real-X11 multi-window capture/focus-gate job (`linux-x11-capture`) into `.github/workflows/ci.yml`. Verified in Linux and GitHub Actions CI; macOS on-device DMG, Vision OCR, global panic shortcut, and live Cursor execution remain open for an authorized Mac host.
 
+## Milestone 22: LiveKit media acceptance and macOS build/DMG verification in CI
+
+Added `scripts/livekit-acceptance-ci.sh` (`npm run test:media:isolated`) to extract the pinned `livekit/livekit-server:v1.14.0` binary, bind to the isolated `docker0` interface when `VS_TEST_LIVEKIT_NODE_IP` is unset, and execute `scripts/local-acceptance.sh` (with `VS_TEST_PCM_MIC=1` and `VS_TEST_FAULT=malformed` by default, plus LiveKit HTTP readiness probing on port `7880`).
+
+Strengthened `scripts/verify-mac-dmg.sh` to verify `@vibestream/redaction-core/source` loads from the mounted `.app` runtime, and added `livekit-media-acceptance` (`ubuntu-latest`) and `macos-broadcaster-build` (`macos-latest`) jobs to `.github/workflows/ci.yml`. The `macos-broadcaster-build` job runs `cargo test --locked` on `apps/desktop-companion/src-tauri`, compiles the Swift Apple Vision helper (`vision-ocr.swift`), builds the unsigned `.dmg`, and runs `scripts/verify-mac-dmg.sh` against synthetic `fixture.png`. Interactive Mac permissions, real window/Cursor capture, global shortcut presses, and signing/notarization still require a trusted interactive Mac test machine.
+
