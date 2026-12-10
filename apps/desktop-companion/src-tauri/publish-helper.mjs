@@ -49,9 +49,28 @@ readline.createInterface({ input: process.stdin }).on("line", (line) => {
       await room.localParticipant.publishTrack(track, opts);
       console.log(`[publish-helper] publishing ${fw}x${fh} screenshare track`);
     }
-    if (png.width === fw && png.height === fh && png.data.length === fw * fh * 4) {
-      source.captureFrame(new lk.VideoFrame(png.data, fw, fh, lk.VideoBufferType.RGBA));
+    if (png.data.length !== png.width * png.height * 4) return;
+    let data = png.data;
+    if (png.width !== fw || png.height !== fh) {
+      // Window switched to a different size: letterbox (nearest-neighbour) into the
+      // fixed-size published track instead of dropping every frame.
+      const scale = Math.min(fw / png.width, fh / png.height);
+      const nw = Math.max(1, Math.floor(png.width * scale));
+      const nh = Math.max(1, Math.floor(png.height * scale));
+      const ox = Math.floor((fw - nw) / 2);
+      const oy = Math.floor((fh - nh) / 2);
+      const out = Buffer.alloc(fw * fh * 4);
+      for (let i = 3; i < out.length; i += 4) out[i] = 255; // opaque black
+      for (let y = 0; y < nh; y++) {
+        const sy = Math.min(png.height - 1, Math.floor(y / scale));
+        for (let x = 0; x < nw; x++) {
+          const sx = Math.min(png.width - 1, Math.floor(x / scale));
+          png.data.copy(out, ((y + oy) * fw + (x + ox)) * 4, (sy * png.width + sx) * 4, (sy * png.width + sx) * 4 + 4);
+        }
+      }
+      data = out;
     }
+    source.captureFrame(new lk.VideoFrame(data, fw, fh, lk.VideoBufferType.RGBA));
   })().catch((e) => console.error(`[publish-helper] frame error: ${e?.message ?? e}`));
 });
 

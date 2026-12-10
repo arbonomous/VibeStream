@@ -12,6 +12,8 @@ const DEMO_ALLOW_WINDOWS: AllowWindow[] = DEMO_WINDOWS.map((w) => ({
   allowlisted: w.allowlisted,
 }));
 
+const PREFER_NATIVE = true;
+
 export function App() {
   const [windows, setWindows] = useState<AllowWindow[]>(DEMO_ALLOW_WINDOWS);
   const [windowSource, setWindowSource] = useState<"native" | "demo">("demo");
@@ -36,30 +38,42 @@ export function App() {
   // Real window list via ScreenCaptureKit when running inside Tauri.
   useEffect(() => {
     let cancelled = false;
-    fetchWindows().then((list) => {
-      if (cancelled || !list) return;
-      setWindowSource(list.source);
-      setWindows(
-        list.windows.map((w) => ({
-          id: w.id,
-          label: `${w.app} - ${w.title}`,
-          allowlisted: w.allowlisted,
-        })),
-      );
-    });
+    const refresh = () =>
+      fetchWindows().then((list) => {
+        if (cancelled || !list) return;
+        setWindowSource(list.source);
+        // Re-poll so windows opened after launch (TextEdit, Notes) show up;
+        // keep the user's existing allowlist choices for windows already known.
+        setWindows((prev) =>
+          list.windows.map((w) => ({
+            id: w.id,
+            label: `${w.app} - ${w.title}`,
+            allowlisted: prev.find((p) => p.id === w.id)?.allowlisted ?? w.allowlisted,
+          })),
+        );
+      });
+    refresh();
+    const timer = setInterval(refresh, 3000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
   }, []);
 
   const allowlist = useMemo(() => windows.filter((w) => w.allowlisted).map((w) => w.id), [windows]);
 
-  // Default the preview's focused window to the first allowlisted one.
+  // Never silently select another window when the selected one disappears.
+  // The select must have a real empty option rather than looking selected.
+  const focusedAllowed = focusedWindowId !== null && allowlist.includes(focusedWindowId);
   useEffect(() => {
-    if (windowSource === "native" && !focusedWindowId && allowlist.length > 0) {
-      setFocusedWindowId(allowlist[0]!);
+    if (windowSource !== "native" || !focusedWindowId || focusedAllowed) return;
+    setFocusedWindowId(null);
+    if (live && publishEngine === "native") {
+      stopPublishNative().catch(() => {});
+      setLive(false);
+      setPublishEngine(null);
     }
-  }, [windowSource, allowlist, focusedWindowId]);
+  }, [focusedWindowId, focusedAllowed, windowSource, live, publishEngine]);
 
   // Poll the focused allowlisted window. OCR takes a beat, so: never run
   // two captures at once (in-flight guard), 2s cadence, and keep the last
@@ -74,10 +88,11 @@ export function App() {
   }, [focusedWindowId, live, publishEngine]);
   useEffect(() => {
     setFrameUrl(null); // window switched: drop the previous window's frame
+    setFrameRedacted(false);
     setFrameError(null);
   }, [focusedWindowId]);
   useEffect(() => {
-    if (!isTauri || windowSource !== "native" || !focusedWindowId || frozen) return;
+    if (!isTauri || windowSource !== "native" || !focusedWindowId || !focusedAllowed || frozen) return;
     let cancelled = false;
     const tick = () => {
       if (inFlight.current) return;
@@ -105,7 +120,7 @@ export function App() {
       cancelled = true;
       clearInterval(id);
     };
-  }, [focusedWindowId, windowSource, frozen]);
+  }, [focusedWindowId, focusedAllowed, windowSource, frozen]);
 
   // Panic hotkey: Cmd+Shift+X / Ctrl+Shift+X freezes video, mutes audio and
   // purges the trailing 30s ring buffer (Rust side does the real purge).
@@ -139,7 +154,7 @@ export function App() {
     ? "Go Live needs the desktop app (npm run tauri dev), not a browser tab"
     : windowSource !== "native"
       ? "No live windows yet - grant Screen Recording permission, then relaunch"
-      : !focusedWindowId
+      : !focusedAllowed
         ? "Pick a focused window to capture (dropdown above the preview)"
         : frozen
           ? "Stream is paused - hit Resume stream first"
@@ -161,6 +176,9 @@ export function App() {
     setPublishError(null);
     // Primary: publish straight from the webview.
     try {
+      // WKWebView never delivers frames from the hidden canvas track (LiveKit "publish time out"),
+      // so the native helper is the primary engine; webview stays as the fallback.
+      if (PREFER_NATIVE) throw new Error("native engine preferred");
       const canvas = publishCanvas.current;
       if (!canvas) throw new Error("publish canvas missing");
       publisher.current = await goLive({
@@ -209,7 +227,7 @@ export function App() {
         <span style={logo}>⌁</span>
         <h1 style={{ margin: 0, fontSize: 18 }}>VibeStream Broadcaster</h1>
         <span style={{ ...pill, ...(frozen ? pillDanger : pillShield) }}>
-          {frozen ? "SHIELD PAUSED THE STREAM" : "Zero-Leak Shield Active"}
+          {frozen ? "SHIELD PAUSED THE STREAM" : "OCR Redaction Active"}
         </span>
         {live && <span style={{ ...pill, ...pillLive }}>LIVE to {STREAM_SLUG}{publishEngine ? ` (${publishEngine})` : ""}</span>}
         <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
@@ -244,9 +262,14 @@ export function App() {
             Focused window (this is what gets captured)
             <select
               value={focusedWindowId ?? ""}
-              onChange={(e) => setFocusedWindowId(e.target.value)}
+              onChange={(e) => {
+                setFrameUrl(null);
+                setFrameRedacted(false);
+                setFocusedWindowId(e.target.value || null);
+              }}
               style={{ background: "#18181b", color: "#fafafa", border: "1px solid #27272a", borderRadius: 6, padding: "6px 10px", fontSize: 12, maxWidth: 420 }}
             >
+              <option value="">Choose a window</option>
               {windows.filter((w) => w.allowlisted).map((w) => (
                 <option key={w.id} value={w.id}>{w.label}</option>
               ))}

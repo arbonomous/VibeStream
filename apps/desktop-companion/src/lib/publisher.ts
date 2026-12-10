@@ -1,4 +1,4 @@
-import { LocalVideoTrack, Room } from "livekit-client";
+import { LocalVideoTrack, Room, Track } from "livekit-client";
 
 /**
  * Phase 4 wiring: publish the (already redacted) capture track to LiveKit
@@ -35,7 +35,7 @@ export async function goLive(opts: {
   await room.connect(livekitUrl, token);
   const stream = opts.canvas.captureStream(5); // redacted frames arrive ~0.5-1 fps
   const track = new LocalVideoTrack(stream.getVideoTracks()[0]!);
-  await room.localParticipant.publishTrack(track);
+  await room.localParticipant.publishTrack(track, { source: Track.Source.ScreenShare });
 
   // 3. Telemetry sidecar: scrubbed prompts/diffs/status to apps/realtime.
   const ingestToken = publisherToken; // dev default; real deployments use a distinct INGEST_TOKEN

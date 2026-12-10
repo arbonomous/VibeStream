@@ -39,7 +39,7 @@ export function LivePlayer({ slug, shieldActive }: { slug: string; shieldActive:
         <ShieldBadge active={shieldActive && !unavailable} />
       </div>
       {token && serverUrl && !unavailable ? (
-        <LiveKitRoom token={token} serverUrl={serverUrl} connect audio video data-lk-theme="default" className="h-full w-full">
+        <LiveKitRoom token={token} serverUrl={serverUrl} connect audio={false} video={false} data-lk-theme="default" className="h-full w-full">
           <VideoConference />
         </LiveKitRoom>
       ) : (
