@@ -28,7 +28,10 @@
     "test:recording": "node scripts/replay-recorder-test.mjs",
     "replay:register": "node scripts/replay-register.mjs",
     "test:reviewed-replay": "node scripts/reviewed-replay-test.mjs",
-    "test:redis-live": "npm run build -w apps/realtime && node scripts/redis-live-test.mjs"
+    "test:redis-live": "npm run build -w apps/realtime && node scripts/redis-live-test.mjs",
+    "telemetry:local": "node scripts/workspace-event.mjs",
+    "test:telemetry-cli": "node scripts/workspace-event-test.mjs",
+    "test:recording-tail": "node scripts/recording-tail-test.mjs"
   },
   "engines": {
     "node": ">=22.12.0"

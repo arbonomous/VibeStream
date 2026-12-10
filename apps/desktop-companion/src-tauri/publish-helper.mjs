@@ -70,6 +70,9 @@ async function start() {
     else process.exit(1);
   }
   room.on(lk.RoomEvent.Disconnected, failClosed);
+  // Used for native panic/normal stop. The most recent recording frames are
+  // still in RAM, never in the encoder. Discard before logging or disconnecting.
+  process.once("SIGTERM", failClosed);
   function forward(channel, payload) {
     recorder?.event(channel, payload);
     if (

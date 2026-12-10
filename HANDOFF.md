@@ -41,8 +41,12 @@ With Redis configured, the realtime hub stores scrubbed co-prompts, votes and ac
 
 A local VS Code API extension supplies a short-lived focus safety bit for one explicitly enabled workspace. The Rust gate rejects stale, unknown or changed generations and emits a stock privacy card rather than opening private pixels. The X11 fixture confirmed accurate focus lookup across two real windows in addition to OCR masking; a bug in the upstream X11 focus accessor required a direct window-ID check. Source also wires a native global panic registration and blocks Go Live when registration fails. The TypeScript build, editor policy unit test and Rust guard fixture pass. Full Tauri compilation in this sandbox stops before app code at missing GLib/WebKit native development packages. Native shortcut registration, Cursor extension behavior, app pairing and macOS occlusion (`xcap` uses foreground app and stacking order there) are not verified. Do not treat the code as protection for visible side panels, terminals or two open editor panes.
 
+## Milestone 10: workspace CLI and local recording tail
+
+The tested local CLI creates a private workspace feed and accepts explicit prompt text on stdin, known status values and a successful build bookmark. It scrubs before writing, refuses linked feeds, and does not transmit or execute commands. The actual sidecar ignored the initial event and delivered only the new scrubbed fixture prompt and build marker. The recorder now delays local encoding of the latest 30 seconds of draft frames in memory. Its unit test checked age-out, explicit flush and discard. This does not rewind or purge video already delivered to a viewer, and native panic timing has not been verified.
+
 ## Still to build against the original specification
 
 - Continuous PostgreSQL stream lifecycle persistence, on-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
-- On-device global panic verification, clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
+- On-device global panic verification, clipboard safeguards, native verification of recording purge timing, safe audio input, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

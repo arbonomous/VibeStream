@@ -4,11 +4,12 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { recordingTail } from "./recording-tail.mjs";
 import { scrubText } from "@vibestream/redaction-core";
 
 export async function startRecorder(
   directory,
-  { encoder = "ffmpeg", maxSeconds = 7200 } = {},
+  { encoder = "ffmpeg", maxSeconds = 7200, tailMs = 30_000 } = {},
 ) {
   if (typeof directory !== "string" || !isAbsolute(directory))
     throw new Error("Choose a local recording folder");
@@ -60,13 +61,21 @@ export async function startRecorder(
     throw error;
   }
   let closed = false;
-  let pushed = 0;
+  const tail = recordingTail(tailMs, 32, 32 * 1024 ** 2);
+  let encoderFailed = false;
+  function encode(png) {
+    if (child.stdin.writableLength > 16 * 1024 ** 2 || !child.stdin.writable) {
+      encoderFailed = true;
+      return;
+    }
+    child.stdin.write(png);
+  }
   let next = 0;
   const chapters = [];
   function frame(png, now = performance.now()) {
     if (
       closed ||
-      pushed >= maxSeconds ||
+      tail.duration() >= maxSeconds ||
       child.exitCode !== null ||
       !child.stdin.writable ||
       child.stdin.writableLength > 8 * 1024 ** 2 ||
@@ -76,13 +85,12 @@ export async function startRecorder(
     if (!Buffer.isBuffer(png) || png.length < 8 || png.length > 8 * 1024 ** 2)
       return;
     next = now + 1000;
-    child.stdin.write(png);
-    pushed++;
+    tail.put(png, now, encode);
   }
   function event(channel, payload) {
     if (
       closed ||
-      !pushed ||
+      !tail.duration() ||
       chapters.length >= 50 ||
       !["prompt", "build_succeeded"].includes(channel)
     )
@@ -98,17 +106,26 @@ export async function startRecorder(
         channel === "prompt"
           ? `Prompt: ${cleaned || "Shared prompt"}`
           : cleaned || "Build passed",
-      offsetSeconds: pushed - 1,
+      offsetSeconds: tail.duration() - 1,
     });
   }
   async function stop({ discard = false } = {}) {
     if (closed) return null;
     closed = true;
-    if (discard) child.kill("SIGKILL");
+    if (discard) {
+      tail.clear();
+      child.kill("SIGKILL");
+    } else tail.flush(encode);
     child.stdin.end();
     const deadline = setTimeout(() => child.kill("SIGKILL"), 15000);
     try {
-      if (!(await exited) || discard || !pushed || !(await stat(part)).size) {
+      if (
+        !(await exited) ||
+        discard ||
+        encoderFailed ||
+        !tail.duration() ||
+        !(await stat(part)).size
+      ) {
         await rm(work, { recursive: true, force: true });
         return null;
       }
