@@ -126,6 +126,15 @@ try {
   const late = connect(`${base}/stream/e2e`);
   await until(() => late.last()?.chat.length === 1);
   assert.equal(late.last().chapters.length, 2);
+  for (let i = 0; i < 14; i++) ingest.send("status", { payload: "Applying Diff" });
+  ingest.send("status", { payload: "Manual Edit" });
+  await until(() => late.last()?.status === "Manual Edit");
+  assert.equal(ingest.ws.readyState, WebSocket.OPEN);
+  const flood = connect(`${base}/stream/e2e`);
+  await until(() => flood.last());
+  const floodClosed = once(flood.ws, "close");
+  for (let i = 0; i < 13; i++) flood.send("not-a-supported-action", {});
+  assert.equal((await floodClosed)[0], 4429);
   ingest.ws.close();
   await until(() => late.last()?.startedAt === null);
   console.log(

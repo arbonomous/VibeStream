@@ -10,11 +10,27 @@ if (!room?.startsWith("private-fixture-") || !code)
   const browser = await chromium.launch({
     executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome",
     headless: true,
+    args:
+      process.env.VS_TEST_DISABLE_BROWSER_SANDBOX === "1"
+        ? ["--no-sandbox"]
+        : [],
   });
   try {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 1200 },
     });
+    const streamsRes = await page.request.get(`${origin}/api/streams`);
+    assert.equal(streamsRes.status(), 200);
+    const streamHeaders = streamsRes.headers();
+    assert.equal(streamHeaders["x-content-type-options"], "nosniff");
+    assert.equal(streamHeaders["x-frame-options"], "DENY");
+    assert.equal(streamHeaders["referrer-policy"], "no-referrer");
+    assert.ok(streamHeaders["cache-control"]?.includes("no-store"));
+    const malformed = await page.request.post(`${origin}/api/room-assets`, {
+      data: "{bad",
+      headers: { "content-type": "application/json" },
+    });
+    assert.equal(malformed.status(), 400);
     const query = (data) =>
       page.request.post(`${origin}/api/room-assets`, {
         data: { room, ...data },

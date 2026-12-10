@@ -34,7 +34,7 @@ export class RedisState {
     await this.client.connect();
     await this.client.ping();
   }
-  async limit(room: string, conn: string) {
+  async limit(room: string, conn: string, max = 12) {
     return (
       Number(
         await this.client.eval(
@@ -42,7 +42,7 @@ export class RedisState {
           1,
           `${this.prefix}rate:${room}:${conn}`,
         ),
-      ) <= 12
+      ) <= max
     );
   }
   async loadQueue(room: string): Promise<SavedSuggestion[]> {
