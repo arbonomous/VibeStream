@@ -27,7 +27,8 @@
     "test:archive": "node scripts/room-archive-test.cjs",
     "test:recording": "node scripts/replay-recorder-test.mjs",
     "replay:register": "node scripts/replay-register.mjs",
-    "test:reviewed-replay": "node scripts/reviewed-replay-test.mjs"
+    "test:reviewed-replay": "node scripts/reviewed-replay-test.mjs",
+    "test:redis-live": "npm run build -w apps/realtime && node scripts/redis-live-test.mjs"
   },
   "engines": {
     "node": ">=22"

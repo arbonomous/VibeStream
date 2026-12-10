@@ -33,8 +33,12 @@ The live Node publisher created an opt-in local MP4 draft from its supplied, alr
 
 Postgres stores the approved replay fingerprint and chapter list. The browser opened a synthetic registered four-second MP4 and sought to its chapter after the local authoring manifest was removed. An unregistered or modified file was denied, including when reusing the previously issued URL. The directory lists only explicitly open, registered streams and uses their stored profile names. The integration checked that a private room's metadata was absent. See `npm run test:reviewed-replay`; use a disposable database, asset directory and a masked synthetic MP4 and ZIP.
 
+## Milestone 7: Redis-backed live state
+
+With Redis configured, the realtime hub stores scrubbed co-prompts, votes and acceptance separately from expiring live-state records, and uses Redis for a per-connection message rate cap. Socket restart tests verified restored suggestions, votes and host acceptance without restoring a stale broadcaster. Existing Postgres and loopback modes remain separate. This is a single-hub design; reconnect identity and cross-process voting are not implemented.
+
 ## Still to build against the original specification
 
-- Continuous stream lifecycle/live-state persistence, native workspace focus guard and verified native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
-- Native global panic/clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter, and persisted stream metadata/Redis live-state work. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
+- Continuous PostgreSQL stream lifecycle persistence, native workspace focus guard and verified native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
+- Native global panic/clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

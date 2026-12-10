@@ -1,3 +1,4 @@
+import { RedisState } from "./redis-state.js";
 import { createServer } from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { WebSocketServer, WebSocket } from "ws";
@@ -50,6 +51,12 @@ type Room = {
   pending: Promise<void>;
 };
 const rooms = new Map<string, Room>();
+const redis = process.env.REDIS_URL
+  ? new RedisState(
+      process.env.REDIS_URL,
+      process.env.VS_REDIS_NAMESPACE || "local",
+    )
+  : null;
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.REALTIME_HOST ?? "127.0.0.1";
 const expected =
@@ -95,6 +102,22 @@ function send(ws: WebSocket, value: unknown) {
     return;
   }
   ws.send(JSON.stringify(value));
+}
+function liveState(room: Room) {
+  return {
+    startedAt: room.started,
+    viewers: room.viewers.size,
+    status: room.status,
+  };
+}
+async function persist(slug: string, room: Room) {
+  await redis?.save(slug, {
+    ...liveState(room),
+    queue: room.coPrompts.map(({ voters, ...p }) => ({
+      ...p,
+      voters: [...voters],
+    })),
+  });
 }
 function snapshot(room: Room) {
   room.touched = Date.now();
@@ -165,7 +188,9 @@ async function findRoom(slug: string) {
       started: null,
       touched: Date.now(),
       chat: await chatHistory(slug),
-      coPrompts: [],
+      coPrompts: ((await redis?.loadQueue(slug)) ?? []).map(
+        ({ voters, ...p }) => ({ ...p, voters: new Set(voters) }),
+      ),
       prompts: [],
       diffs: [],
       chapters: [],
@@ -225,7 +250,8 @@ wss.on("connection", async (ws, req) => {
     ws.close(1013, "room temporarily unavailable");
     return;
   }
-  const user = `viewer-${randomUUID().slice(0, 8)}`;
+  const connectionId = randomUUID();
+  const user = `viewer-${connectionId.replaceAll("-", "")}`;
   if (ingest) {
     if (active.broadcaster) {
       ws.close(4409, "broadcaster already connected");
@@ -237,7 +263,6 @@ wss.on("connection", async (ws, req) => {
     active.prompts = [];
     active.diffs = [];
     active.status = null;
-    send(ws, { channel: "ready" });
   } else {
     if (active.viewers.size >= 100) {
       ws.close(4429, "viewer limit");
@@ -245,6 +270,27 @@ wss.on("connection", async (ws, req) => {
     }
     active.viewers.set(ws, user);
   }
+  ws.once("close", () => {
+    if (ingest) {
+      active.broadcaster = null;
+      active.started = null;
+      active.status = null;
+    } else active.viewers.delete(ws);
+    active.pending = active.pending
+      .then(async () => {
+        await persist(slug, active);
+        snapshot(active);
+      })
+      .catch(() => {
+        snapshot(active);
+      });
+  });
+  active.pending = active.pending
+    .then(() => persist(slug, active))
+    .catch(() => ws.close(1013, "live state unavailable"));
+  await active.pending;
+  if (ws.readyState !== WebSocket.OPEN) return;
+  if (ingest) send(ws, { channel: "ready" });
   snapshot(active);
   let nextWindow = 0;
   let messages = 0;
@@ -255,7 +301,7 @@ wss.on("connection", async (ws, req) => {
       nextWindow = now + 5000;
       messages = 0;
     }
-    if (++messages > 12) {
+    if (++messages > (redis ? 24 : 12)) {
       ws.close(4429, "message limit");
       return;
     }
@@ -269,6 +315,17 @@ wss.on("connection", async (ws, req) => {
     active.pending = active.pending
       .then(async () => {
         if (ws.readyState !== WebSocket.OPEN) return;
+        if (
+          redis &&
+          !(await redis.limit(slug, connectionId).catch(() => false))
+        ) {
+          ws.close(4429, "message limit or state unavailable");
+          return;
+        }
+        const queueBefore =
+          redis && ["coprompt", "vote", "accept_coprompt"].includes(msg.channel)
+            ? active.coPrompts.map((q) => ({ ...q, voters: new Set(q.voters) }))
+            : null;
         const id = randomUUID();
         const at = new Date(now).toISOString();
         if (ingest) {
@@ -353,6 +410,12 @@ wss.on("connection", async (ws, req) => {
             return;
           target.voters.add(user);
         } else return;
+        try {
+          await persist(slug, active);
+        } catch (error) {
+          if (queueBefore) active.coPrompts = queueBefore;
+          throw error;
+        }
         snapshot(active);
       })
       .catch(() =>
@@ -361,14 +424,6 @@ wss.on("connection", async (ws, req) => {
           text: "Message could not be saved. Try again shortly.",
         }),
       );
-  });
-  ws.on("close", () => {
-    if (ingest) {
-      active.broadcaster = null;
-      active.started = null;
-      active.status = null;
-    } else active.viewers.delete(ws);
-    snapshot(active);
   });
 });
 const alive = new WeakSet<WebSocket>();
@@ -382,6 +437,11 @@ setInterval(() => {
     else ws.ping();
   }
   for (const [slug, room] of rooms) {
+    if (redis && (room.broadcaster || room.viewers.size)) {
+      room.pending = room.pending
+        .then(() => redis.heartbeat(slug, liveState(room)))
+        .catch(() => {});
+    }
     if (
       !room.broadcaster &&
       !room.viewers.size &&
@@ -390,6 +450,7 @@ setInterval(() => {
       rooms.delete(slug);
   }
 }, 30_000).unref();
+if (redis) await redis.ready();
 server.listen(port, host, () => {
   const addr = server.address();
   console.log(

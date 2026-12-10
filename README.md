@@ -17,7 +17,7 @@ npm run dev:web       # terminal 2
 
 Open `http://localhost:3000` and choose **Open watch room**. The default room is `frostridge-live`. Sample rooms are separate and do not open video or chat connections. No sign-in or paid service is required for local testing. Room history is held in memory, capped, and lost when the realtime service stops. Session chapters mark shared prompts and manual build events; they do not record or rewind video.
 
-Only expose a secured deployment after setting private credentials, access controls, HTTPS/WSS, and browser-reachable LiveKit media ports. Loopback defaults are for one machine, not a remote stream. Knowing a room slug is not an access control. The Postgres and Redis containers are optional scaffolding; the local watch flow does not use them.
+Only expose a secured deployment after setting private credentials, access controls, HTTPS/WSS, and browser-reachable LiveKit media ports. Loopback defaults are for one machine, not a remote stream. Knowing a room slug is not an access control. The simplest loopback flow runs without Postgres or Redis. The sections below describe how to enable and test each service.
 
 ## macOS broadcaster
 
@@ -56,6 +56,10 @@ Set the same `DATABASE_URL` separately for the web and realtime processes and ap
 
 Video and realtime both check room access. Reloading the page requires re-entering the code. Changing a code blocks new joins, but doesn't disconnect existing viewers or invalidate issued video tokens. For immediate containment, stop broadcasting and use a new room slug with a new code. This local feature is not account-based authentication or a public deployment. PostgreSQL keeps up to 1,000 scrubbed chat messages per room; a new viewer receives the most recent 75. The server operator can remove history with `room:admin -- clear-chat <room-slug>`; restart realtime to clear any active in-memory snapshots. Keep storage private and use a disposable database for `VS_SYNTHETIC_TEST_DB=1 npm run test:room-access`.
 
+## Optional Redis live state and voting
+
+Start Redis with `docker compose up -d redis`. Set `REDIS_URL=redis://127.0.0.1:6379` on the realtime service; use a distinct `VS_REDIS_NAMESPACE` per isolated environment. The hub saves scrubbed co-prompts and votes for one hour after the last update, publishes an expiring live-state record, and applies a five-second per-connection message limit. State is not a user identity: reconnecting creates a new viewer identity. A restarted hub recovers the queue from Redis, but does not pretend its prior broadcaster is still connected. An unavailable Redis blocks new connections when explicitly configured. The realtime hub is still single-instance; this is not distributed WebSocket fan-out or a replacement for account-level rate limiting. To test against disposable Redis, set `VS_SYNTHETIC_TEST_REDIS=1` and run `npm run test:redis-live`.
+
 ## Opt-in workspace sidecar and co-prompts
 
 Automatic sharing starts off on each stream. The broadcaster can enable it for one absolute local Git workspace with exact tracked file paths. The sidecar compares allowed local text files with their committed versions, masks detected secrets before sending, omits unchanged context, and rejects ignored, restricted, binary, or linked files. It previews what scope was enabled, not every future hunk. Only enable files where sharing all future changes and deletions is acceptable.
@@ -64,7 +68,7 @@ An optional `vibestream-events.jsonl` file in that workspace can carry new, opt-
 
 ## Local snapshot export
 
-`npm run snapshot:local -- /absolute/git-root output.zip exact-file [exact-file...]` creates a local ZIP from explicitly selected files. It skips binary, restricted, ignored, linked, untracked, and out-of-workspace files, and masks detected secrets in eligible text. The output does not overwrite an existing ZIP. Review its contents before passing it on. The watch room does not serve or upload this ZIP yet.
+`npm run snapshot:local -- /absolute/git-root output.zip exact-file [exact-file...]` creates a local ZIP from explicitly selected files. It skips binary, restricted, ignored, linked, untracked, and out-of-workspace files, and masks detected secrets in eligible text. The output does not overwrite an existing ZIP. Review its contents before passing it on. Nothing is uploaded automatically. A registered private room can serve a reviewed ZIP as described below.
 
 ### Hand off a reviewed archive to a private room
 
