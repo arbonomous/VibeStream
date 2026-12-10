@@ -25,6 +25,7 @@ export async function canJoin(
   code: unknown,
   local: boolean,
   publisher = false,
+  requirePrivate = false,
 ): Promise<boolean> {
   if (!slugPattern.test(slug)) return false;
   const pool = db();
@@ -35,7 +36,8 @@ export async function canJoin(
   );
   const room = rows[0];
   if (!room) return false;
-  if (publisher || room.code_hash === null) return true;
+  if (room.code_hash === null) return !requirePrivate;
+  if (publisher) return !requirePrivate;
   const wellFormed = typeof code === "string" && validCode.test(code);
   return (
     timingSafeEqual(wellFormed ? digest(code) : zero, room.code_hash) &&

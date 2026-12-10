@@ -21,8 +21,12 @@
 
 Private room access was tested in two browsers and at the video token endpoint. The realtime integration tested Postgres chat history after a service restart and host-only suggestion acceptance. The opt-in workspace sidecar was tested against a throwaway Git repo and event feed; ignored, unselected, linked and restricted files were not sent, an external Git filter was not executed, and departures from scope failed closed. The browser web build and server tests can be resumed without any real workspace or Mac data.
 
+## Milestone 4: reviewed downloads and seekable replay
+
+A registered private room can serve a host-reviewed local ZIP and an already-reviewed MP4 from a dedicated server directory. The browser verified that a wrong or missing code cannot mint download URLs, an invalid URL is denied, real ZIP download works, and clicking a chapter actually seeks the replay. These tests used only a generated ZIP and synthetic four-second video. Automatic recording, importing chapter times automatically into the replay, and a broadcaster upload UI are not implemented.
+
 ## Still to build against the original specification
 
-- VOD recording/playback with durable seekable chapters, watch-room delivery of broadcaster-approved snapshots, and a native workspace focus guard. Local allowlisted ZIP export and its synthetic isolation/redaction test are implemented.
+- Opt-in recording of only the post-redaction video, automatic durable chapter persistence and replay association, and a native workspace focus guard. Reviewed-file playback and download delivery work separately.
 - Native global panic/clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter, and persisted stream metadata/Redis live-state work. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

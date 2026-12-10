@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { LivePlayer } from "@/components/live-player";
 import { TelemetryDrawer } from "@/components/telemetry-drawer";
+import { RoomArchive } from "@/components/room-archive";
 import { ChatPanel } from "@/components/chat-panel";
 import { Badge } from "@/components/ui/badge";
 import { ChaptersBar } from "@/components/chapters-bar";
@@ -120,6 +121,9 @@ export function WatchRoom({
             </div>
           ) : (
             <LivePlayer key={stream.slug} slug={stream.slug} code={code} />
+          )}
+          {!demoMode && gated && code && (
+            <RoomArchive slug={stream.slug} code={code} />
           )}
           <ChaptersBar
             chapters={demoMode ? DEMO_CHAPTERS : room.chapters}

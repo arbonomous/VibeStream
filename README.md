@@ -65,3 +65,9 @@ An optional `vibestream-events.jsonl` file in that workspace can carry new, opt-
 ## Local snapshot export
 
 `npm run snapshot:local -- /absolute/git-root output.zip exact-file [exact-file...]` creates a local ZIP from explicitly selected files. It skips binary, restricted, ignored, linked, untracked, and out-of-workspace files, and masks detected secrets in eligible text. The output does not overwrite an existing ZIP. Review its contents before passing it on. The watch room does not serve or upload this ZIP yet.
+
+### Hand off a reviewed archive to a private room
+
+Set `VS_ASSET_DIRECTORY` (an absolute read-only directory outside the public web root) and a private random `VS_ASSET_SIGNING_KEY` of at least 32 characters on the web server. With an already-registered **private** room, the host or server operator can review the ZIP before placing it in `<asset-directory>/<room-slug>/snapshot.zip`. An optional already-reviewed H.264 MP4 can go alongside it as `replay.mp4`. Do not use original unmasked screen recordings. Add optional `chapters.json` as an array of `{ "kind": "build_succeeded", "label": "Build passed", "offsetSeconds": 42 }` entries. The room will offer the eligible snapshot and replay to authorized viewers only. The app does not record live streams or publish archives automatically yet.
+
+Treat generated asset URLs like temporary passwords: don't log them or share them. They expire after one minute for ZIPs and 30 minutes for video. Removing the asset revokes access to new reads. To invalidate all outstanding asset URLs, rotate `VS_ASSET_SIGNING_KEY`; rotating a room code alone does not revoke minted asset URLs. Keep host-controlled files immutable while being served and use a new room slug for a different set of viewers.
