@@ -16,6 +16,7 @@ concurrency:
 jobs:
   node-build-and-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +28,7 @@ jobs:
 
   rust-ocr-and-recording:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,7 +42,11 @@ jobs:
             scripts/focus-guard-test
             scripts/ocr-test
       - name: Install Tesseract OCR and FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr ffmpeg
+        run: |
+          pkgs=(tesseract-ocr)
+          command -v ffmpeg >/dev/null 2>&1 || pkgs+=(ffmpeg)
+          sudo apt-get update -o Acquire::http::Timeout=15 -o Acquire::Retries=3
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::http::Timeout=15 -o Acquire::Retries=3 "${pkgs[@]}"
       - run: npm ci
       - name: Run Rust focus guard and OCR tests
         env:
@@ -53,6 +59,7 @@ jobs:
 
   postgres-and-redis:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16-alpine
@@ -82,8 +89,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Ensure FFmpeg is installed
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -o Acquire::http::Timeout=15 -o Acquire::Retries=3
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::http::Timeout=15 -o Acquire::Retries=3 ffmpeg
+          fi
       - run: npm ci
       - run: npm run build
       - name: Apply Postgres schema migrations
@@ -128,6 +139,7 @@ jobs:
 
   linux-x11-capture:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -135,10 +147,11 @@ jobs:
         with:
           workspaces: scripts/linux-capture-test
       - name: Install X11, OCR, and XCB dependencies
-        run: sudo apt-get update && sudo apt-get install -y xvfb xfwm4 wmctrl x11-utils dbus-daemon tesseract-ocr libxcb1-dev
+        run: |
+          sudo apt-get update -o Acquire::http::Timeout=15 -o Acquire::Retries=3
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::http::Timeout=15 -o Acquire::Retries=3 xvfb xfwm4 wmctrl x11-utils dbus-daemon tesseract-ocr libxcb1-dev
       - name: Run real X11 multi-window capture and focus-gate test
         env:
           CHROME_BIN: /usr/bin/google-chrome
           VS_TEST_DISABLE_BROWSER_SANDBOX: "1"
         run: bash scripts/linux-capture-test/run.sh /tmp/vibestream-linux-window.png
-
