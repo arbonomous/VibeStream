@@ -23,6 +23,6 @@ Private room access was tested in two browsers and at the video token endpoint. 
 
 ## Still to build against the original specification
 
-- VOD recording/playback with durable seekable chapters, an enforced safe snapshot export flow, and a native workspace focus guard.
+- VOD recording/playback with durable seekable chapters, watch-room delivery of broadcaster-approved snapshots, and a native workspace focus guard. Local allowlisted ZIP export and its synthetic isolation/redaction test are implemented.
 - Native global panic/clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter, and persisted stream metadata/Redis live-state work. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

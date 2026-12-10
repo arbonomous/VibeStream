@@ -61,3 +61,7 @@ Video and realtime both check room access. Reloading the page requires re-enteri
 Automatic sharing starts off on each stream. The broadcaster can enable it for one absolute local Git workspace with exact tracked file paths. The sidecar compares allowed local text files with their committed versions, masks detected secrets before sending, omits unchanged context, and rejects ignored, restricted, binary, or linked files. It previews what scope was enabled, not every future hunk. Only enable files where sharing all future changes and deletions is acceptable.
 
 An optional `vibestream-events.jsonl` file in that workspace can carry new, opt-in prompt, status and build events from a local tool. VibeStream does not read editor histories or clipboard contents and does not ship an adapter for any specific editor. Existing rows are ignored on enable. The host can also accept and copy the top co-prompt without executing it. Native clipboard write must still be checked on macOS. Run `npm run test:workspace` against generated fixtures.
+
+## Local snapshot export
+
+`npm run snapshot:local -- /absolute/git-root output.zip exact-file [exact-file...]` creates a local ZIP from explicitly selected files. It skips binary, restricted, ignored, linked, untracked, and out-of-workspace files, and masks detected secrets in eligible text. The output does not overwrite an existing ZIP. Review its contents before passing it on. The watch room does not serve or upload this ZIP yet.

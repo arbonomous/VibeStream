@@ -21,12 +21,15 @@
     "test:watch": "node scripts/watch-e2e.cjs",
     "room:admin": "node scripts/room-admin.mjs",
     "test:room-access": "npm run build -w packages/rooms -w apps/realtime && node scripts/room-access-test.mjs",
-    "test:workspace": "node scripts/workspace-sidecar-test.mjs"
+    "test:workspace": "node scripts/workspace-sidecar-test.mjs",
+    "snapshot:local": "node scripts/sanitized-snapshot.mjs",
+    "test:snapshot": "node scripts/sanitized-snapshot-test.mjs"
   },
   "engines": {
     "node": ">=22"
   },
   "devDependencies": {
+    "fflate": "^0.8.4",
     "playwright-core": "^1.65.2"
   }
 }
