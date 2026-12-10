@@ -53,6 +53,7 @@ pub struct FramePayload {
     pub redacted: bool,
     /// Number of secret regions burned into this frame.
     pub boxes: u32,
+    pub private_card: bool,
 }
 
 /// Capture one frame of a window by id and return it as a downscaled PNG
@@ -105,6 +106,7 @@ pub fn capture_window_png(window_id: &str) -> Result<FramePayload, String> {
         height: th,
         redacted,
         boxes,
+        private_card: false,
     })
 }
 
@@ -161,5 +163,6 @@ pub fn privacy_card(id: &str) -> Result<FramePayload, String> {
         height: 360,
         redacted: true,
         boxes: 0,
+        private_card: true,
     })
 }

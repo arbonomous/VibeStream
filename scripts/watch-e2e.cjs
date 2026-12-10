@@ -21,6 +21,7 @@ const opts = {
 (async () => {
   const browser = await chromium.launch(opts);
   let helper;
+  const wav = process.env.VS_TEST_AUDIO_WAV;
   const recording =
     process.env.VS_TEST_RECORDING === "1"
       ? mkdtempSync(join(tmpdir(), "vs-rec-e2e-"))
@@ -71,7 +72,8 @@ const opts = {
     const x = Number(process.env.VS_TEST_MASK_X ?? 260);
     const y = Number(process.env.VS_TEST_MASK_Y ?? 106);
     const pixelFrame =
-      JSON.stringify({ png: masked.toString("base64") }) + "\n";
+      JSON.stringify({ png: masked.toString("base64"), privateCard: false }) +
+      "\n";
     let helperLog = "";
     helper.stdout.on("data", (data) => {
       helperLog += data.toString();
@@ -94,7 +96,19 @@ const opts = {
     });
     helper.stdin.write(pixelFrame);
     await ready;
-    const trackFrames = setInterval(() => helper.stdin.write(pixelFrame), 500);
+    let privateCard = false;
+    const trackFrames = setInterval(
+      () =>
+        helper.stdin.write(
+          privateCard
+            ? JSON.stringify({
+                png: masked.toString("base64"),
+                privateCard: true,
+              }) + "\n"
+            : pixelFrame,
+        ),
+      500,
+    );
     try {
       if (recording) {
         assert.deepEqual(readdirSync(recording), []);
@@ -182,6 +196,30 @@ const opts = {
           ]);
         console.log(
           "PASS: LiveKit publisher opt-in and explicit stop yielded private MP4 with prompt and build chapters inside replay duration",
+        );
+      }
+      if (wav) {
+        assert.equal(await a.locator("audio").count(), 0);
+        message("audio_start", { path: wav });
+        await waitLog("AUDIO active");
+        await Promise.all(
+          [a, b].map((p) =>
+            p.waitForFunction(() =>
+              document
+                .querySelector("audio")
+                ?.srcObject?.getAudioTracks()
+                .some((t) => t.readyState === "live"),
+            ),
+          ),
+        );
+        privateCard = true;
+        await Promise.all(
+          [a, b].map((p) =>
+            p.waitForFunction(() => !document.querySelector("audio")),
+          ),
+        );
+        console.log(
+          "PASS: two browsers subscribed to the explicit synthetic WAV and the privacy marker removed the audio track",
         );
       }
       const media = await a

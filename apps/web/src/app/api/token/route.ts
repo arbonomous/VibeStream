@@ -61,7 +61,14 @@ export async function POST(req: NextRequest) {
     canPublish: publishing,
     canPublishData: false,
     canSubscribe: !publishing,
-    ...(publishing ? { canPublishSources: [TrackSource.SCREEN_SHARE] } : {}),
+    ...(publishing
+      ? {
+          canPublishSources: [
+            TrackSource.SCREEN_SHARE,
+            TrackSource.SCREEN_SHARE_AUDIO,
+          ],
+        }
+      : {}),
   });
   return NextResponse.json({ token: await access.toJwt() }, { headers });
 }

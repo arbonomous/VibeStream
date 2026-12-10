@@ -3,6 +3,7 @@
 import { PNG } from "pngjs";
 import { createInterface } from "node:readline";
 import WebSocket from "ws";
+import { readNarration, playNarration } from "./local-audio.mjs";
 import { startRecorder } from "./replay-recorder.mjs";
 import { makeWorkspaceSidecar } from "./workspace-sidecar.mjs";
 
@@ -43,6 +44,15 @@ async function start() {
   let height;
   let stopSidecar;
   let recorder;
+  let narration;
+  let lastSafe = -Infinity;
+  const safeAudio = () => !failing && performance.now() - lastSafe < 2000;
+  async function endAudio() {
+    const current = narration;
+    narration = undefined;
+    await current?.stop().catch(() => {});
+  }
+
   let finalizing = false;
   async function finishRecording(report = false, discard = !report) {
     const current = recorder;
@@ -62,6 +72,7 @@ async function start() {
     failing = true;
     generation++;
     stopSidecar?.();
+    void endAudio();
     if (recorder)
       void recorder
         .stop({ discard: true })
@@ -90,7 +101,21 @@ async function start() {
       break;
     }
     if (!msg.png) {
-      if (msg.channel === "recording_start") {
+      if (msg.channel === "audio_start") {
+        if (ingestReady && safeAudio() && !narration?.active) {
+          try {
+            const clip = await readNarration(msg.payload?.path);
+            if (safeAudio()) {
+              narration = await playNarration(lk, room, clip, safeAudio);
+              console.log("AUDIO active");
+            }
+          } catch {
+            console.log("AUDIO failed");
+          }
+        }
+      } else if (msg.channel === "audio_stop") {
+        void endAudio();
+      } else if (msg.channel === "recording_start") {
         if (ingestReady && !recorder && !finalizing) {
           try {
             recorder = await startRecorder(msg.payload?.directory);
@@ -145,6 +170,11 @@ async function start() {
     }
     const encoded = Buffer.from(msg.png, "base64");
     const png = PNG.sync.read(encoded);
+    if (msg.privateCard === false) lastSafe = performance.now();
+    else {
+      lastSafe = -Infinity;
+      void endAudio();
+    }
     if (!source) {
       width = png.width;
       height = png.height;
@@ -209,6 +239,7 @@ async function start() {
   generation++;
   stopSidecar?.();
   if (!failing) await finishRecording();
+  await endAudio();
   room.off(lk.RoomEvent.Disconnected, failClosed);
   socket?.close();
   await room.disconnect();

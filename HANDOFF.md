@@ -45,8 +45,12 @@ A local VS Code API extension supplies a short-lived focus safety bit for one ex
 
 The tested local CLI creates a private workspace feed and accepts explicit prompt text on stdin, known status values and a successful build bookmark. It scrubs before writing, refuses linked feeds, and does not transmit or execute commands. The actual sidecar ignored the initial event and delivered only the new scrubbed fixture prompt and build marker. The recorder now delays local encoding of the latest 30 seconds of draft frames in memory. Its unit test checked age-out, explicit flush and discard. This does not rewind or purge video already delivered to a viewer, and native panic timing has not been verified.
 
+## Milestone 11: optional reviewed audio track
+
+The publisher can play one explicitly selected local mono PCM WAV, with no microphone or system audio capture. Two actual Chromium viewers received a LiveKit audio track from a generated sine-wave WAV; a synthetic private-card signal removed the track from both. The provider token allows only the screen and screen-audio sources for the authenticated publisher. The same test verified post-scan draft recording, live video and room actions. Native Tauri audio control and OS behavior are not covered by this test, and live microphone capture remains unimplemented.
+
 ## Still to build against the original specification
 
 - Continuous PostgreSQL stream lifecycle persistence, on-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
-- On-device global panic verification, clipboard safeguards, native verification of recording purge timing, safe audio input, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
+- On-device global panic verification, clipboard safeguards, native verification of recording purge timing, live microphone capture, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

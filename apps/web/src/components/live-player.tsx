@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LiveKitRoom, useTracks, VideoTrack } from "@livekit/components-react";
+import {
+  LiveKitRoom,
+  RoomAudioRenderer,
+  StartAudio,
+  useTracks,
+  VideoTrack,
+} from "@livekit/components-react";
 import { Track } from "livekit-client";
 import "@livekit/components-styles";
 
@@ -57,6 +63,7 @@ export function LivePlayer({ slug, code }: { slug: string; code?: string }) {
           data-lk-theme="default"
           className="h-full w-full"
         >
+          <RoomAudioRenderer />
           <Screen />
         </LiveKitRoom>
       ) : (
@@ -75,6 +82,10 @@ function Screen() {
   return screen ? (
     <div className="relative h-full w-full">
       <VideoTrack trackRef={screen} className="h-full w-full object-contain" />
+      <StartAudio
+        label="Enable broadcast audio"
+        className="absolute bottom-3 right-3 rounded bg-zinc-900 px-3 py-2 text-sm text-white"
+      />
       <span className="absolute left-3 top-3 rounded bg-red-950 px-2 py-1 text-xs font-semibold text-red-100">
         LIVE
       </span>

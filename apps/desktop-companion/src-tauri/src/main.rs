@@ -321,7 +321,7 @@ fn start_publish(
             if let Ok(frame) = guarded_capture(&window_id, guard.as_ref()) {
                 failures = 0;
                 if frame.redacted && allowed() {
-                    let line = serde_json::json!({"png": frame.png_base64}).to_string() + "\n";
+                    let line = serde_json::json!({"png": frame.png_base64,"privateCard":frame.private_card}).to_string() + "\n";
                     if let Ok(mut pipe) = input.lock() {
                         if !allowed() || pipe.write_all(line.as_bytes()).is_err() {
                             break;
@@ -382,6 +382,8 @@ async fn send_telemetry(
             | "workspace_stop"
             | "recording_start"
             | "recording_stop"
+            | "audio_start"
+            | "audio_stop"
     ) {
         return Err("Unsupported telemetry type".into());
     }

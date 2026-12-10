@@ -71,6 +71,10 @@ try {
     join(tauri, "recording-tail.mjs"),
     join(runtime, "recording-tail.mjs"),
   );
+  copyFileSync(
+    join(tauri, "local-audio.mjs"),
+    join(runtime, "local-audio.mjs"),
+  );
   const modules = join(stage, "node_modules");
   cpSync(modules, join(runtime, "node_modules"), {
     recursive: true,
