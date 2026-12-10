@@ -1,9 +1,14 @@
 import Link from "next/link";
+import { listStreams } from "@/lib/streams";
 import { DEMO_STREAMS } from "@/lib/demo-data";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 
-export default function DirectoryPage() {
+export const dynamic = "force-dynamic";
+export default async function DirectoryPage() {
+  const directory = await listStreams().catch(() => null);
+  const publicRooms = directory?.source === "postgres" ? directory.data : [];
+
   const localRoom = process.env.VS_STREAM_SLUG ?? "frostridge-live";
   const roomSlug = /^[a-z0-9][a-z0-9-]{0,63}$/.test(localRoom)
     ? localRoom
@@ -25,13 +30,32 @@ export default function DirectoryPage() {
           and scans frames for sensitive text before sending them. OCR can miss
           text, so keep private content out of the shared window.
         </p>
-        <Link
-          href={`/watch/${roomSlug}`}
-          className="w-fit rounded-md bg-shield px-4 py-2 text-sm font-semibold text-black"
-        >
-          Open watch room
-        </Link>
+        {!process.env.DATABASE_URL && (
+          <Link
+            href={`/watch/${roomSlug}`}
+            className="w-fit rounded-md bg-shield px-4 py-2 text-sm font-semibold text-black"
+          >
+            Open watch room
+          </Link>
+        )}
       </header>
+      {publicRooms.length > 0 && (
+        <section className="mb-10">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-400">
+            Open rooms
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {publicRooms.map((room) => (
+              <Link key={room.id} href={`/watch/${room.slug}`}>
+                <Card className="h-full hover:border-shield/50">
+                  <h3 className="font-semibold">{room.title}</h3>
+                  <p className="mt-2 text-xs text-zinc-400">{room.streamer}</p>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
       <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-zinc-400">
         Sample rooms
       </h2>

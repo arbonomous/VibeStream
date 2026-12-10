@@ -29,8 +29,12 @@ A registered private room can serve a host-reviewed local ZIP and an already-rev
 
 The live Node publisher created an opt-in local MP4 draft from its supplied, already-scanned video frames, alongside generated chapter offsets for shared prompt and successful build events. The isolated test used two real LiveKit browser viewers and verified the draft was not created before opt-in, it appeared after the explicit save command, and both chapter offsets were within the resulting media. FFmpeg must be installed locally. Use `VS_TEST_RECORDING=1` on the documented watch integration test; set `VS_TEST_MASKED_OUTPUT` to the generated masked fixture for `npm run test:recording`. Stop and save the recording before stopping the broadcast. On abrupt native termination a partial file may remain but is not staged or finalized. The Mac app recording control and its FFmpeg executable discovery have not been tested on-device.
 
+## Milestone 6: reviewed replay registry and directory privacy
+
+Postgres stores the approved replay fingerprint and chapter list. The browser opened a synthetic registered four-second MP4 and sought to its chapter after the local authoring manifest was removed. An unregistered or modified file was denied, including when reusing the previously issued URL. The directory lists only explicitly open, registered streams and uses their stored profile names. The integration checked that a private room's metadata was absent. See `npm run test:reviewed-replay`; use a disposable database, asset directory and a masked synthetic MP4 and ZIP.
+
 ## Still to build against the original specification
 
-- Server-side durable stream and VOD chapter persistence and a native workspace focus guard. Reviewed replay chapter offsets already persist alongside local MP4s.
+- Continuous stream lifecycle/live-state persistence, native workspace focus guard and verified native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
 - Native global panic/clipboard safeguards and buffer behavior, audio, a named editor/CLI adapter, and persisted stream metadata/Redis live-state work. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

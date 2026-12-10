@@ -1,7 +1,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { locate, readAssetTicket } from "@/lib/room-assets";
+import { locateApproved, readAssetTicket } from "@/lib/room-assets";
 
 const base = {
   "cache-control": "private, no-store",
@@ -14,7 +14,7 @@ export async function GET(
 ) {
   const verified = readAssetTicket((await params).ticket);
   if (!verified) return new Response(null, { status: 404, headers: base });
-  const asset = await locate(verified.slug, verified.kind);
+  const asset = await locateApproved(verified.slug, verified.kind);
   if (!asset) return new Response(null, { status: 404, headers: base });
   const file = await open(
     asset.path,
@@ -25,7 +25,9 @@ export async function GET(
   if (
     stat.ino !== asset.info.ino ||
     stat.dev !== asset.info.dev ||
-    stat.size !== asset.info.size
+    stat.size !== asset.info.size ||
+    stat.mtimeMs !== asset.info.mtimeMs ||
+    stat.ctimeMs !== asset.info.ctimeMs
   ) {
     await file.close();
     return new Response(null, { status: 404, headers: base });

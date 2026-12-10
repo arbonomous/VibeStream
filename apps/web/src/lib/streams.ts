@@ -1,22 +1,33 @@
 import { getDb } from "./db";
-import { streams } from "./db/schema";
+import { and, eq, isNull } from "drizzle-orm";
+import { roomAccess, users, streams } from "./db/schema";
 import { DEMO_STREAMS } from "./demo-data";
 import type { StreamSummary } from "./types";
 
 /** List streams from Postgres when configured, otherwise demo data. */
-export async function listStreams(): Promise<{ data: StreamSummary[]; source: "postgres" | "demo" }> {
+export async function listStreams(): Promise<{
+  data: StreamSummary[];
+  source: "postgres" | "demo";
+}> {
   const db = getDb();
   if (!db) return { data: DEMO_STREAMS, source: "demo" };
-  const rows = await db.select().from(streams);
+  const rows = await db
+    .select({ stream: streams, displayName: users.displayName })
+    .from(streams)
+    .innerJoin(
+      roomAccess,
+      and(eq(roomAccess.slug, streams.slug), isNull(roomAccess.codeHash)),
+    )
+    .innerJoin(users, eq(users.id, streams.userId));
   return {
-    data: rows.map((r) => ({
+    data: rows.map(({ stream: r, displayName }) => ({
       id: r.id,
       slug: r.slug,
       title: r.title,
-      streamer: r.userId,
+      streamer: displayName,
       live: r.live,
       viewers: 0,
-      shieldActive: r.live,
+      shieldActive: false,
       stack: r.stack,
       startedAt: r.startedAt?.toISOString() ?? null,
     })),
@@ -24,7 +35,9 @@ export async function listStreams(): Promise<{ data: StreamSummary[]; source: "p
   };
 }
 
-export async function getStreamBySlug(slug: string): Promise<{ data: StreamSummary | null; source: "postgres" | "demo" }> {
+export async function getStreamBySlug(
+  slug: string,
+): Promise<{ data: StreamSummary | null; source: "postgres" | "demo" }> {
   const { data, source } = await listStreams();
   return { data: data.find((s) => s.slug === slug) ?? null, source };
 }

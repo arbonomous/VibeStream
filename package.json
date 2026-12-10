@@ -25,7 +25,9 @@
     "snapshot:local": "node scripts/sanitized-snapshot.mjs",
     "test:snapshot": "node scripts/sanitized-snapshot-test.mjs",
     "test:archive": "node scripts/room-archive-test.cjs",
-    "test:recording": "node scripts/replay-recorder-test.mjs"
+    "test:recording": "node scripts/replay-recorder-test.mjs",
+    "replay:register": "node scripts/replay-register.mjs",
+    "test:reviewed-replay": "node scripts/reviewed-replay-test.mjs"
   },
   "engines": {
     "node": ">=22"

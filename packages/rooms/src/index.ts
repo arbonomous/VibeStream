@@ -91,3 +91,18 @@ export async function storeChat(slug: string, chat: Chat) {
     client.release();
   }
 }
+
+export type ReplayChapter = {
+  kind: "prompt_submitted" | "build_succeeded";
+  label: string;
+  offsetSeconds: number;
+};
+export async function reviewedReplay(slug: string, hash: string) {
+  const pool = db();
+  if (!pool) return null;
+  const { rows } = await pool.query<{ chapters: ReplayChapter[] }>(
+    "SELECT r.chapters FROM room_replays r JOIN room_access a USING (slug) WHERE r.slug=$1 AND r.sha256=$2 AND a.code_hash IS NOT NULL",
+    [slug, hash],
+  );
+  return rows[0]?.chapters ?? null;
+}

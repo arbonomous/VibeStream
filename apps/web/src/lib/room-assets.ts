@@ -1,8 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { slugPattern } from "@vibestream/rooms";
-import { scrubText } from "@vibestream/redaction-core";
+import { createReadStream } from "node:fs";
+import { reviewedReplay, slugPattern } from "@vibestream/rooms";
 import type { Chapter } from "./types";
 
 const assets = {
@@ -48,57 +48,71 @@ export async function locate(slug: string, kind: AssetKind) {
     return null;
   }
 }
+const replayHashes = new Map<
+  string,
+  { identity: string; value: Promise<string> }
+>();
+async function videoHash(path: string, info: Awaited<ReturnType<typeof stat>>) {
+  const identity = [
+    info.dev,
+    info.ino,
+    info.size,
+    info.mtimeMs,
+    info.ctimeMs,
+  ].join(":");
+  const existing = replayHashes.get(path);
+  if (existing?.identity === identity) return existing.value;
+  while (replayHashes.size >= 64)
+    replayHashes.delete(replayHashes.keys().next().value!);
+  const value = (async () => {
+    const hash = createHash("sha256");
+    for await (const block of createReadStream(path)) hash.update(block);
+    return hash.digest("hex");
+  })();
+  replayHashes.set(path, { identity, value });
+  try {
+    return await value;
+  } catch (error) {
+    if (replayHashes.get(path)?.value === value) replayHashes.delete(path);
+    throw error;
+  }
+}
+export async function locateApproved(slug: string, kind: AssetKind) {
+  const item = await locate(slug, kind);
+  if (!item) return null;
+  if (kind === "snapshot") return { ...item, chapters: [] as Chapter[] };
+  try {
+    const registered = await reviewedReplay(
+      slug,
+      await videoHash(item.path, item.info),
+    );
+    return registered
+      ? {
+          ...item,
+          chapters: registered.map((c, i) => ({ ...c, id: `replay-${i}` })),
+        }
+      : null;
+  } catch {
+    return null;
+  }
+}
 export async function listAssets(slug: string) {
   const [snapshot, replay] = await Promise.all([
-    locate(slug, "snapshot"),
-    locate(slug, "replay"),
+    locateApproved(slug, "snapshot"),
+    locateApproved(slug, "replay"),
   ]);
-  let chapters: Chapter[] = [];
-  if (replay) {
-    try {
-      const sidecar = join(replay.path, "..", "chapters.json");
-      if (
-        (await realpath(sidecar)) === sidecar &&
-        (await stat(sidecar)).size <= 20000
-      ) {
-        const input: unknown = JSON.parse(await readFile(sidecar, "utf8"));
-        if (Array.isArray(input))
-          chapters = input
-            .slice(0, 50)
-            .flatMap((value, i) => {
-              if (
-                !value ||
-                typeof value.label !== "string" ||
-                typeof value.offsetSeconds !== "number" ||
-                !Number.isFinite(value.offsetSeconds) ||
-                value.offsetSeconds < 0 ||
-                value.offsetSeconds > 86400 ||
-                !["prompt_submitted", "build_succeeded"].includes(value.kind)
-              )
-                return [];
-              return [
-                {
-                  id: `replay-${i}`,
-                  kind: value.kind,
-                  label: scrubText(value.label).text.trim().slice(0, 90),
-                  offsetSeconds: Math.floor(value.offsetSeconds),
-                },
-              ];
-            })
-            .sort((a, b) => a.offsetSeconds - b.offsetSeconds);
-      }
-    } catch {
-      /* no approved chapter data */
-    }
-  }
-  return { snapshot: !!snapshot, replay: !!replay, chapters };
+  return {
+    snapshot: !!snapshot,
+    replay: !!replay,
+    chapters: replay?.chapters ?? [],
+  };
 }
 function sign(data: string, key: string) {
   return createHmac("sha256", key).update(data).digest("base64url");
 }
 export async function issueAsset(slug: string, kind: AssetKind) {
   const config = configuration();
-  if (!config || !(await locate(slug, kind))) return null;
+  if (!config || !(await locateApproved(slug, kind))) return null;
   const expires = Date.now() + (kind === "snapshot" ? 60_000 : 30 * 60_000);
   const data = `${slug}.${kind}.${expires}`;
   return `/api/room-assets/${data}.${sign(data, config.key)}`;

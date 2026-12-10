@@ -11,6 +11,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./apps/web/drizzle/0000_init.sql:/docker-entrypoint-initdb.d/0000_init.sql:ro
       - ./apps/web/drizzle/0001_rooms.sql:/docker-entrypoint-initdb.d/0001_rooms.sql:ro
+      - ./apps/web/drizzle/0002_reviewed_replays.sql:/docker-entrypoint-initdb.d/0002_reviewed_replays.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-vibestream}"]
       interval: 5s
