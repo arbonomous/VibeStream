@@ -6,7 +6,7 @@ Watch someone build software live. The macOS broadcaster sends a selected window
 
 ## Local room
 
-Requires Node.js 22+ and Docker Compose. From the repository:
+Requires Node.js 22.12+ and Docker Compose. From the repository:
 
 ```sh
 npm ci
@@ -21,7 +21,7 @@ Only expose a secured deployment after setting private credentials, access contr
 
 ## macOS broadcaster
 
-To build a drag-to-Applications DMG, use macOS with Xcode Command Line Tools, Rust, and Node.js 22+:
+To build a drag-to-Applications DMG, use macOS with Xcode Command Line Tools, Rust, and Node.js 22.12+:
 
 ```sh
 npm ci

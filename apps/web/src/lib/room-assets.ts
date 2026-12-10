@@ -32,10 +32,14 @@ export async function locate(slug: string, kind: AssetKind) {
   const config = configuration();
   if (!config || !slugPattern.test(slug)) return null;
   try {
-    const base = await realpath(config.dir);
-    const path = join(base, slug, assets[kind].filename);
-    if ((await realpath(path)) !== path) return null;
-    const info = await stat(path);
+    const base = await realpath(/*turbopackIgnore: true*/ config.dir);
+    const path = join(
+      /*turbopackIgnore: true*/ base,
+      slug,
+      assets[kind].filename,
+    );
+    if ((await realpath(/*turbopackIgnore: true*/ path)) !== path) return null;
+    const info = await stat(/*turbopackIgnore: true*/ path);
     if (
       !info.isFile() ||
       info.nlink !== 1 ||
@@ -66,7 +70,8 @@ async function videoHash(path: string, info: Awaited<ReturnType<typeof stat>>) {
     replayHashes.delete(replayHashes.keys().next().value!);
   const value = (async () => {
     const hash = createHash("sha256");
-    for await (const block of createReadStream(path)) hash.update(block);
+    for await (const block of createReadStream(/*turbopackIgnore: true*/ path))
+      hash.update(block);
     return hash.digest("hex");
   })();
   replayHashes.set(path, { identity, value });
