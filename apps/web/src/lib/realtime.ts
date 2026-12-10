@@ -18,6 +18,7 @@ type RoomState = {
   chapters: Chapter[];
   status: AgentStatus | null;
   startedAt: number | null;
+  capture: { mode: "scanning" | "private"; observedAt: number } | null;
 };
 const empty: RoomState = {
   chat: [],
@@ -27,6 +28,7 @@ const empty: RoomState = {
   chapters: [],
   status: null,
   startedAt: null,
+  capture: null,
 };
 
 export function useRealtime(

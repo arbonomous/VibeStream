@@ -48,6 +48,7 @@ type Room = {
   diffs: Diff[];
   chapters: Chapter[];
   status: Status | null;
+  capture: { mode: "scanning" | "private"; observedAt: number } | null;
   pending: Promise<void>;
 };
 const rooms = new Map<string, Room>();
@@ -138,6 +139,7 @@ function snapshot(room: Room) {
       chapters: room.chapters,
       status: room.status,
       startedAt: room.started,
+      capture: room.capture,
       coPrompts: room.coPrompts.map(({ voters, ...entry }) => ({
         ...entry,
         votes: voters.size,
@@ -195,6 +197,7 @@ async function findRoom(slug: string) {
       diffs: [],
       chapters: [],
       status: null,
+      capture: null,
       pending: Promise.resolve(),
     };
     rooms.set(slug, room);
@@ -263,6 +266,7 @@ wss.on("connection", async (ws, req) => {
     active.prompts = [];
     active.diffs = [];
     active.status = null;
+    active.capture = null;
   } else {
     if (active.viewers.size >= 100) {
       ws.close(4429, "viewer limit");
@@ -275,6 +279,7 @@ wss.on("connection", async (ws, req) => {
       active.broadcaster = null;
       active.started = null;
       active.status = null;
+      active.capture = null;
     } else active.viewers.delete(ws);
     active.pending = active.pending
       .then(async () => {
@@ -381,6 +386,14 @@ wss.on("connection", async (ws, req) => {
               },
               30,
             );
+          } else if (
+            msg.channel === "capture_state" &&
+            (payload === "scanning" || payload === "private")
+          ) {
+            if (active.broadcaster !== ws) return;
+            active.capture = { mode: payload, observedAt: Date.now() };
+            snapshot(active);
+            return;
           } else if (msg.channel === "status" && STATUSES.includes(payload)) {
             active.status = payload;
           } else if (msg.channel === "build_succeeded") {

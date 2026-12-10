@@ -53,6 +53,10 @@ The publisher can play one explicitly selected local mono PCM WAV, with no micro
 
 A separate local synthetic test window is built into the desktop UI, not allowlisted by default. Its Vite production output is verified; opening it through Tauri on a Mac is not. The VS Code API adapter now has a separate opt-in paste command: a masked-state signal is written immediately for recognized sensitive text or unreadable clipboard data, paste is refused, and the state remains private for at least three seconds. A mocked editor integration exercised opt-in, synthetic token rejection, no clipboard text in the signal, normal insertion and continuing hold. This is editor-shortcut protection only, not global clipboard protection, and Cursor keybinding interception still needs on-device testing.
 
+## Milestone 13: viewer privacy state
+
+The watch room now shows fresh, authenticated broadcaster-reported capture state and removes it after the publisher stops or state goes stale. It does not claim that OCR can guarantee protection. In the production watch room, two Chromium viewers saw the privacy state and actual stock card over LiveKit, then returned to the scanned synthetic window on resumption. The card also removed the separately enabled reviewed audio track. This validates delivery and display, not macOS OS focus, Cursor paste handling or authorization to capture real data.
+
 ## Still to build against the original specification
 
 - Continuous PostgreSQL stream lifecycle persistence, on-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.

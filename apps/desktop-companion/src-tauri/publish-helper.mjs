@@ -46,6 +46,8 @@ async function start() {
   let recorder;
   let narration;
   let lastSafe = -Infinity;
+  let captureState;
+  let sentStateAt = -Infinity;
   const safeAudio = () => !failing && performance.now() - lastSafe < 2000;
   async function endAudio() {
     const current = narration;
@@ -230,6 +232,22 @@ async function start() {
     source.captureFrame(
       new lk.VideoFrame(pixels, width, height, lk.VideoBufferType.RGBA),
     );
+    const nextState =
+      msg.privateCard === true
+        ? "private"
+        : msg.privateCard === false
+          ? "scanning"
+          : null;
+    if (
+      nextState &&
+      (captureState !== nextState || performance.now() - sentStateAt > 1800) &&
+      ingestReady &&
+      !failing
+    ) {
+      captureState = nextState;
+      sentStateAt = performance.now();
+      forward("capture_state", nextState);
+    }
     if (!failing) recorder?.frame(encoded);
     if (!start.ready) {
       start.ready = true;

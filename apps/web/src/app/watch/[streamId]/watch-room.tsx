@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { LivePlayer } from "@/components/live-player";
 import { TelemetryDrawer } from "@/components/telemetry-drawer";
@@ -30,12 +30,21 @@ export function WatchRoom({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   const locked = gated && code === undefined && !demoMode;
   const { room, connected, notice, send } = useRealtime(
     stream.slug,
     demoMode || locked,
     code,
   );
+  const mode =
+    connected && room.capture && now - room.capture.observedAt < 6000
+      ? room.capture.mode
+      : null;
   if (locked)
     return (
       <main className="mx-auto max-w-lg px-4 py-16">
@@ -107,6 +116,16 @@ export function WatchRoom({
         </Link>
         <h1 className="text-lg font-semibold">{stream.title}</h1>
         {demoMode && <Badge tone="neutral">sample room</Badge>}
+        {!demoMode && mode && (
+          <Badge
+            tone={mode === "private" ? "warn" : "shield"}
+            title="Status reported by the broadcaster. OCR may miss sensitive content."
+          >
+            {mode === "private"
+              ? "Private window"
+              : "Broadcaster reports scanning"}
+          </Badge>
+        )}
       </header>
       {notice && (
         <p role="alert" className="text-sm text-red-300">

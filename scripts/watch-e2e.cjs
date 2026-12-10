@@ -96,13 +96,19 @@ const opts = {
     });
     helper.stdin.write(pixelFrame);
     await ready;
+    await a
+      .getByText("Broadcaster reports scanning", { exact: true })
+      .waitFor();
+    const cardImage = readFileSync(
+      resolve("apps/desktop-companion/src-tauri/assets/privacy-card.png"),
+    ).toString("base64");
     let privateCard = false;
     const trackFrames = setInterval(
       () =>
         helper.stdin.write(
           privateCard
             ? JSON.stringify({
-                png: masked.toString("base64"),
+                png: cardImage,
                 privateCard: true,
               }) + "\n"
             : pixelFrame,
@@ -215,9 +221,44 @@ const opts = {
         privateCard = true;
         await Promise.all(
           [a, b].map((p) =>
+            p.getByText("Private window", { exact: true }).waitFor(),
+          ),
+        );
+        await Promise.all(
+          [a, b].map((p) =>
             p.waitForFunction(() => !document.querySelector("audio")),
           ),
         );
+        await a.waitForFunction(() => {
+          const video = document.querySelector("video");
+          if (!video?.videoWidth) return false;
+          const canvas = document.createElement("canvas");
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(video, 0, 0);
+          const [r, g, b] = ctx.getImageData(82, 30, 1, 1).data;
+          return r < 45 && g < 45 && b < 55;
+        });
+        if (screenshots)
+          await a.screenshot({
+            path: join(screenshots, "vibestream-viewer-privacy-state.png"),
+            fullPage: true,
+          });
+        privateCard = false;
+        await a
+          .getByText("Broadcaster reports scanning", { exact: true })
+          .waitFor();
+        await a.waitForFunction(() => {
+          const video = document.querySelector("video");
+          if (!video?.videoWidth) return false;
+          const canvas = document.createElement("canvas");
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(video, 0, 0);
+          return ctx.getImageData(20, 15, 1, 1).data[0] > 210;
+        });
         console.log(
           "PASS: two browsers subscribed to the explicit synthetic WAV and the privacy marker removed the audio track",
         );
@@ -253,6 +294,9 @@ const opts = {
     }
     helper.stdin.end();
     await a.getByText("Waiting for the broadcaster").waitFor();
+    await a
+      .getByText("Private window", { exact: true })
+      .waitFor({ state: "hidden" });
     const c = await browser.newPage({ viewport: { width: 1360, height: 950 } });
     await c.goto("http://localhost:1420");
     await c.getByText("Browser preview", { exact: true }).waitFor();
