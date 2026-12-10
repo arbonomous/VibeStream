@@ -49,8 +49,12 @@ The tested local CLI creates a private workspace feed and accepts explicit promp
 
 The publisher can play one explicitly selected local mono PCM WAV, with no microphone or system audio capture. Two actual Chromium viewers received a LiveKit audio track from a generated sine-wave WAV; a synthetic private-card signal removed the track from both. The provider token allows only the screen and screen-audio sources for the authenticated publisher. The same test verified post-scan draft recording, live video and room actions. Native Tauri audio control and OS behavior are not covered by this test, and live microphone capture remains unimplemented.
 
+## Milestone 12: synthetic preview and opt-in editor paste guard
+
+A separate local synthetic test window is built into the desktop UI, not allowlisted by default. Its Vite production output is verified; opening it through Tauri on a Mac is not. The VS Code API adapter now has a separate opt-in paste command: a masked-state signal is written immediately for recognized sensitive text or unreadable clipboard data, paste is refused, and the state remains private for at least three seconds. A mocked editor integration exercised opt-in, synthetic token rejection, no clipboard text in the signal, normal insertion and continuing hold. This is editor-shortcut protection only, not global clipboard protection, and Cursor keybinding interception still needs on-device testing.
+
 ## Still to build against the original specification
 
 - Continuous PostgreSQL stream lifecycle persistence, on-device editor focus guard and native capture states. Reviewed replay chapters persist in Postgres and alongside local MP4s.
-- On-device global panic verification, clipboard safeguards, native verification of recording purge timing, live microphone capture, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
+- On-device global panic verification, system-wide or on-device clipboard safeguards, native verification of recording purge timing, live microphone capture, a named AI agent integration and verified source-side focus integration. The current workspace sidecar supports a generic dedicated feed; it does not silently pull AI prompts from an editor.
 - macOS build, install, Vision OCR and Cursor capture require an authorized test host. Deployment and signed distribution are separate gated work.

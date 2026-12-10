@@ -20,6 +20,26 @@
       {
         "command": "vibestream.disableFocusGuard",
         "title": "VibeStream: Disable Focus Guard"
+      },
+      {
+        "command": "vibestream.enablePasteGuard",
+        "title": "VibeStream: Enable Editor Paste Guard"
+      },
+      {
+        "command": "vibestream.disablePasteGuard",
+        "title": "VibeStream: Disable Editor Paste Guard"
+      },
+      {
+        "command": "vibestream.guardedPaste",
+        "title": "VibeStream: Guarded Paste"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "vibestream.guardedPaste",
+        "key": "ctrl+v",
+        "mac": "cmd+v",
+        "when": "vibestreamPasteEnabled && editorTextFocus && !editorReadonly"
       }
     ]
   }

@@ -409,6 +409,32 @@ async fn send_telemetry(
 }
 
 #[tauri::command]
+async fn show_privacy_fixture(
+    app: AppHandle,
+    state: tauri::State<'_, Arc<PublishState>>,
+) -> Result<(), String> {
+    if state.session.lock().unwrap().is_some() {
+        return Err("Stop the broadcast before opening the synthetic test window".into());
+    }
+    if let Some(window) = app.get_webview_window("synthetic-privacy-fixture") {
+        return window
+            .set_focus()
+            .map_err(|_| "Could not focus the synthetic window".into());
+    }
+    tauri::WebviewWindowBuilder::new(
+        &app,
+        "synthetic-privacy-fixture",
+        tauri::WebviewUrl::App("privacy-test.html".into()),
+    )
+    .title("VibeStream Synthetic Test")
+    .inner_size(690.0, 340.0)
+    .focused(true)
+    .build()
+    .map(|_| ())
+    .map_err(|_| "Could not open the synthetic test window".into())
+}
+
+#[tauri::command]
 fn recording_status(state: tauri::State<'_, Arc<PublishState>>) -> String {
     let slot = state.session.lock().unwrap();
     slot.as_ref()
@@ -462,6 +488,7 @@ fn main() {
             room_suggestions,
             workspace_status,
             recording_status,
+            show_privacy_fixture,
             shield_status,
             set_allowlist,
             set_panic,
@@ -508,7 +535,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Destroyed) {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 stop_publish_inner(&window.state::<Arc<PublishState>>());
             }
         })

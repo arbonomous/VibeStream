@@ -18,6 +18,7 @@ import {
   stopPublish,
   publishStatus,
   setPanic,
+  showPrivacyFixture,
   type PublishStatus,
 } from "./lib/tauri";
 
@@ -293,6 +294,19 @@ export function App() {
                   : "Browser preview"}
         </strong>
         <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+          {isTauri && (
+            <button
+              disabled={active || busy}
+              style={button}
+              onClick={() =>
+                void showPrivacyFixture().catch((error) =>
+                  setError(String(error)),
+                )
+              }
+            >
+              Open synthetic test
+            </button>
+          )}
           {!isTauri && (
             <button style={button} onClick={() => setInject(!inject)}>
               {inject ? "Remove sample keys" : "Show sample keys"}

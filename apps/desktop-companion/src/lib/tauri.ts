@@ -53,3 +53,5 @@ export const recordingStatus = () => invoke<string>("recording_status");
 
 export const applyFocusGuard = (path: string) =>
   invoke<void>("set_focus_guard", { path });
+
+export const showPrivacyFixture = () => invoke<void>("show_privacy_fixture");

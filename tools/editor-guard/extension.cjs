@@ -10,7 +10,18 @@ const { realpath } = require("node:fs/promises");
 const { join } = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { allows } = require("./policy.cjs");
+const { unsafePaste } = require("./clipboard-policy.cjs");
 let session;
+let pasteEnabled = false;
+function setPaste(value) {
+  pasteEnabled = value;
+  return vscode.commands.executeCommand(
+    "setContext",
+    "vibestreamPasteEnabled",
+    value,
+  );
+}
+
 function evaluate() {
   const s = session;
   if (!s) return;
@@ -47,7 +58,7 @@ function write(s) {
       JSON.stringify({
         session: s.id,
         generation: s.generation,
-        safe: s.allowed,
+        safe: s.allowed && Date.now() >= s.pasteHoldUntil,
         at: Date.now(),
       }),
       { mode: 0o600, flag: "wx" },
@@ -61,6 +72,7 @@ function write(s) {
   }
 }
 function deactivate() {
+  void setPaste(false);
   if (!session) return;
   const s = session;
   session = undefined;
@@ -80,6 +92,52 @@ function activate(context) {
     vscode.workspace.onDidChangeWorkspaceFolders(deactivate),
   );
   context.subscriptions.push(
+    vscode.commands.registerCommand("vibestream.enablePasteGuard", async () => {
+      if (!session) {
+        vscode.window.showWarningMessage("Enable Focus Guard first.");
+        return;
+      }
+      const choice = await vscode.window.showInformationMessage(
+        "Check text locally when you press Paste in this editor? Nothing from the clipboard is stored or sent.",
+        "Enable",
+      );
+      if (choice === "Enable" && session) await setPaste(true);
+    }),
+    vscode.commands.registerCommand("vibestream.disablePasteGuard", () =>
+      setPaste(false),
+    ),
+    vscode.commands.registerCommand("vibestream.guardedPaste", async () => {
+      const current = session;
+      if (!current || !pasteEnabled) return;
+      let value;
+      try {
+        value = await vscode.env.clipboard.readText();
+      } catch {
+        /* unreadable means blocked */
+      }
+      if (current !== session || !pasteEnabled) return;
+      if (unsafePaste(value)) {
+        current.pasteHoldUntil = Date.now() + 3000;
+        current.generation++;
+        write(current);
+        vscode.window.showWarningMessage(
+          "Paste withheld. The editor is hidden from the broadcast for at least three seconds.",
+        );
+        return;
+      }
+      // Insert the same text that was checked. Never re-read a potentially changed clipboard.
+      const editor = vscode.window.activeTextEditor;
+      if (
+        !editor ||
+        !vscode.window.state.focused ||
+        editor.document.uri.scheme !== "file"
+      )
+        return;
+      await editor.edit((edit) => {
+        for (const selection of editor.selections)
+          edit.replace(selection, value);
+      });
+    }),
     vscode.commands.registerCommand("vibestream.disableFocusGuard", deactivate),
   );
   context.subscriptions.push(
@@ -115,25 +173,32 @@ function activate(context) {
         id: randomUUID(),
         allowed: false,
         generation: 0,
+        pasteHoldUntil: 0,
       };
       session = s;
       s.timer = setInterval(() => write(s), 100);
       // Revalidate ignored-file policy without restarting the generation when the result stays unchanged.
       s.recheck = setInterval(async () => {
-        const editor = vscode.window.activeTextEditor;
-        const generation = s.generation;
-        const safe =
-          vscode.window.state.focused &&
-          editor?.document.uri.scheme === "file" &&
-          (await allows(s.root, editor.document.uri.fsPath));
-        if (
-          s === session &&
-          generation === s.generation &&
-          !!safe !== s.allowed
-        ) {
-          s.generation++;
-          s.allowed = !!safe;
-          write(s);
+        if (s.rechecking) return;
+        s.rechecking = true;
+        try {
+          const editor = vscode.window.activeTextEditor;
+          const generation = s.generation;
+          const safe =
+            vscode.window.state.focused &&
+            editor?.document.uri.scheme === "file" &&
+            (await allows(s.root, editor.document.uri.fsPath));
+          if (
+            s === session &&
+            generation === s.generation &&
+            !!safe !== s.allowed
+          ) {
+            s.generation++;
+            s.allowed = !!safe;
+            write(s);
+          }
+        } finally {
+          s.rechecking = false;
         }
       }, 500);
       evaluate();

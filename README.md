@@ -2,7 +2,7 @@
 
 Watch someone build software live. The macOS broadcaster sends a selected window to a LiveKit room. Viewers can chat, suggest prompts, and vote. The broadcaster can share a prompt or diff excerpt and mark a successful build without giving the app access to editor logs or the clipboard.
 
-**OCR helps spot sensitive text; it cannot guarantee detection.** Only share a window with content you are willing to show. Do not use real credentials in a stream or in a privacy test.
+**OCR helps spot sensitive text; it cannot guarantee detection.** Only share a window with content you are willing to show. Do not use real credentials in a stream or in a privacy test. Use **Open synthetic test** in the native Broadcaster to open a separate local window with only public fake markers; it is never auto-allowlisted.
 
 ## Local room
 
@@ -72,7 +72,7 @@ The Broadcaster can play one explicitly reviewed, local 48 kHz mono PCM16 WAV to
 
 ## Optional editor Focus Guard (unverified on Cursor)
 
-The local extension in `tools/editor-guard` is written for the VS Code APIs. It must be enabled by the broadcaster in exactly one trusted local Git workspace. Its local signal contains only a session ID, clock, focus generation and safety bit. It does not read source text, send filenames, read clipboard data or contact a server. Pair its real `focus.json` with the Broadcaster and select only the corresponding editor window. A stale or missing signal, restricted buffer, unknown path, or lost window focus causes a generated **Private window** card. This policy does not inspect every visible editor pane or terminal panel; share only a dedicated single-editor window without side-by-side editors, proprietary text, terminal output or popups. The focus policy and X11 focus lookup have isolated tests; the VS Code/Cursor extension UI and native app pairing have not been exercised on a Mac.
+The local extension in `tools/editor-guard` is written for the VS Code APIs. It must be enabled by the broadcaster in exactly one trusted local Git workspace. Its local signal contains only a session ID, clock, focus generation and safety bit. It does not read source text, send filenames, read clipboard data or contact a server. Pair its real `focus.json` with the Broadcaster and select only the corresponding editor window. A stale or missing signal, restricted buffer, unknown path, or lost window focus causes a generated **Private window** card. This policy does not inspect every visible editor pane or terminal panel; share only a dedicated single-editor window without side-by-side editors, proprietary text, terminal output or popups. The focus policy and X11 focus lookup have isolated tests; the VS Code/Cursor extension UI and native app pairing have not been exercised on a Mac. Separately opt in with **VibeStream: Enable Editor Paste Guard**. It checks the clipboard only when you use the bound editor paste shortcut, refuses recognized secrets, and marks the focused editor private for at least three seconds. It never stores or transmits the clipboard. It does not monitor terminals, other apps, context-menu paste, direct text insertion, or alternate keybindings.
 
 ## Local snapshot export
 
